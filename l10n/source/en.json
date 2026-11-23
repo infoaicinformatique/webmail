@@ -2119,5 +2119,22 @@
 	"Dans le dossier": "In the folder",
 	"Dossier de sauvegarde invalide : %s": "Invalid backup folder: %s",
 	"Choisissez au moins un dossier à sauvegarder": "Choose at least one folder to back up",
-	"Sauvegarde interrompue : %s": "Backup interrupted: %s"
+	"Sauvegarde interrompue : %s": "Backup interrupted: %s",
+	"Une tâche de projet…": "A project task…",
+	"Créer une tâche dans un projet de Gestion de projets, avec les pièces jointes": "Create a task in a project of Project management, with the attachments",
+	"Tâche de projet…": "Project task…",
+	"Gestion de projets ne répond pas": "Project management does not respond",
+	"Gestion de projets a refusé la demande (erreur {status})": "Project management refused the request (error {status})",
+	"Créer une tâche de projet": "Create a project task",
+	"Aucun projet en cours où vous pouvez ajouter une tâche (rôle membre ou gestionnaire).": "No current project where you can add a task (member or manager role).",
+	"Urgente": "Urgent",
+	"Créer la tâche": "Create the task",
+	"Tâche créée dans {project}, avec {count} pièce(s) jointe(s)": "Task created in {project}, with {count} attachment(s)",
+	"Tâche créée dans {project}": "Task created in {project}",
+	"Ouvrir la tâche": "Open the task",
+	"Pièces jointes non enregistrées : {names}": "Attachments not saved: {names}",
+	"Projet": "Project",
+	"Priorité": "Priority",
+	"Joindre les pièces jointes ({count}) : enregistrées dans le dossier partagé du projet": "Attach the attachments ({count}): saved in the shared folder of the project",
+	"La tâche reprend l'expéditeur, la date, le texte du message et un lien pour le rouvrir ici.": "The task contains the sender, the date, the text of the message and a link to open it here again."
 }
