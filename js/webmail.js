@@ -23,6 +23,7 @@
 		loadingList: false,
 		domains: [],
 		isAdmin: false,
+		projectsEnabled: false, // application Gestion de projets disponible
 	}
 
 	let root, navEl, listEl, detailEl, refreshTimer
@@ -424,6 +425,7 @@
 			h('button', { onclick: () => openCompose('forward', m) }, '↪ Transférer'),
 			h('button', { onclick: () => markUnread(m) }, 'Non lu'),
 			h('button', { class: m.flagged ? 'wm-flag-btn on' : 'wm-flag-btn', onclick: () => toggleFlag(m) }, m.flagged ? '⚑ Suivi ✓' : '⚑ Suivi'),
+			state.projectsEnabled ? h('button', { onclick: () => openProjectDialog(m), title: 'Créer une tâche de projet à partir de ce message' }, '📋 Projet') : null,
 			moveSelect,
 			h('button', { class: 'wm-danger', onclick: () => deleteMessages([m.id], role === 'deleteditems') }, role === 'deleteditems' ? 'Supprimer définitivement' : '🗑 Supprimer'),
 		)
@@ -550,7 +552,7 @@
 	// compose
 	// ------------------------------------------------------------------
 
-	function openCompose(mode, original) {
+	function openCompose(mode, original, prefill) {
 		if (!state.accountId) { openAccountSettings(); return }
 		setView('detail')
 		clear(detailEl)
@@ -579,6 +581,13 @@
 		}
 		if (account && account.signature) {
 			body.value = '\n\n-- \n' + account.signature
+		}
+		if (prefill) {
+			to.value = prefill.to || ''
+			cc.value = prefill.cc || ''
+			bcc.value = prefill.bcc || ''
+			subject.value = prefill.subject || ''
+			if (prefill.body) body.value = prefill.body + body.value
 		}
 
 		const renderAttachList = () => {
@@ -652,8 +661,185 @@
 			h('button', { type: 'button', onclick: () => { if (state.current) renderMessage(); else renderEmptyDetail(); setView(state.current ? 'detail' : 'list') } }, 'Annuler')),
 		)
 		detailEl.appendChild(form)
-		;(mode === 'new' || mode === 'forward' ? to : body).focus()
+		;(mode === 'forward' || (mode === 'new' && !to.value) ? to : body).focus()
 		if (isResponse) body.setSelectionRange(0, 0)
+	}
+
+	/**
+	 * Paramètres d'écriture passés dans l'adresse : ?to=&cc=&bcc=&subject=&body= ou ?mailto=mailto:…
+	 */
+	function composeFromUrl() {
+		const q = new URLSearchParams(window.location.search)
+		let p = q
+		const mailto = q.get('mailto')
+		if (mailto && /^mailto:/i.test(mailto)) {
+			const [addr, query] = mailto.slice(7).split('?')
+			p = new URLSearchParams(query || '')
+			p.set('to', decodeURIComponent(addr || ''))
+		}
+		const fields = ['to', 'cc', 'bcc', 'subject', 'body']
+		if (!fields.some((f) => p.get(f))) return null
+		const out = {}
+		fields.forEach((f) => { out[f] = p.get(f) || '' })
+		// L'adresse ne garde pas les paramètres : une actualisation n'ouvre pas un nouveau brouillon
+		window.history.replaceState(null, '', window.location.pathname)
+		return out
+	}
+
+	// ------------------------------------------------------------------
+	// Gestion de projets
+	// ------------------------------------------------------------------
+
+	const GP = '/apps/gestionprojets/api/v1'
+
+	async function gp(path, opts = {}) {
+		const init = { method: opts.method || 'GET', headers: { requesttoken: OC.requestToken, Accept: 'application/json' } }
+		if (opts.body !== undefined) {
+			init.headers['Content-Type'] = 'application/json'
+			init.body = JSON.stringify(opts.body)
+		}
+		const res = await fetch(OC.generateUrl(GP + path), init)
+		let data = null
+		try { data = await res.json() } catch (e) { /* empty */ }
+		if (!res.ok) throw new Error((data && data.message) || ('Erreur ' + res.status))
+		return data
+	}
+
+	/** Texte brut d'un corps HTML (déjà nettoyé côté serveur) */
+	function plainText(html) {
+		const doc = new DOMParser().parseFromString('<body>' + (html || '') + '</body>', 'text/html')
+		doc.querySelectorAll('style, script, head').forEach((e) => e.remove())
+		doc.querySelectorAll('br').forEach((e) => e.replaceWith('\n'))
+		doc.querySelectorAll('p, div, li, tr, h1, h2, h3, h4, blockquote').forEach((e) => e.append('\n'))
+		return (doc.body.textContent || '').replace(/[ \t\u00a0]+/g, ' ').replace(/\n\s*\n\s*\n+/g, '\n\n').trim()
+	}
+
+	function isoDay(d) {
+		return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
+	}
+
+	/**
+	 * Fenêtre « Projet » : crée une tâche à partir du message (objet, expéditeur, texte) dans un projet
+	 * de Gestion de projets et y joint les pièces jointes, enregistrées dans le dossier partagé du projet.
+	 */
+	async function openProjectDialog(m) {
+		const overlay = h('div', { class: 'wm-modal-overlay', onclick: (e) => { if (e.target === overlay) close() } })
+		const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey) }
+		const onKey = (e) => { if (e.key === 'Escape') close() }
+		document.addEventListener('keydown', onKey)
+		const box = h('div', { class: 'wm-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Créer une tâche de projet' },
+			h('h2', {}, 'Créer une tâche de projet'),
+			h('div', { class: 'wm-center' }, h('span', { class: 'icon-loading' })))
+		overlay.appendChild(box)
+		document.body.appendChild(overlay)
+
+		let projects
+		try {
+			projects = (await gp('/projects')).filter((p) => !p.archived && (p.role === 'manager' || p.role === 'member'))
+		} catch (e) {
+			close(); toast('Gestion de projets : ' + e.message, true); return
+		}
+		clear(box)
+		box.appendChild(h('h2', {}, 'Créer une tâche de projet'))
+		if (!projects.length) {
+			box.appendChild(h('p', {}, 'Vous ne participez à aucun projet en cours (rôle membre ou gestionnaire).'))
+			box.appendChild(h('div', { class: 'wm-compose-actions' }, h('button', { onclick: close }, 'Fermer')))
+			return
+		}
+		let saved = null
+		try { saved = parseInt(localStorage.getItem('webmail.project') || '', 10) } catch (e) { /* ignore */ }
+		const project = h('select', { name: 'project' },
+			projects.map((p) => h('option', { value: p.id, selected: p.id === saved }, (p.code ? p.code + ' · ' : '') + p.name)))
+		const title = h('input', { type: 'text', name: 'title', required: true, value: m.subject || '(sans objet)' })
+		const due = h('input', { type: 'date', name: 'due' })
+		const priority = h('select', { name: 'priority' },
+			h('option', { value: '0' }, 'Priorité basse'),
+			h('option', { value: '1', selected: true }, 'Priorité normale'),
+			h('option', { value: '2' }, 'Priorité haute'),
+			h('option', { value: '3' }, 'Urgente'))
+		const withText = h('input', { type: 'checkbox', checked: true })
+		const withFiles = h('input', { type: 'checkbox', checked: true })
+		const files = (m.attachments || []).filter((a) => !a.isInline)
+		const submit = h('button', { type: 'submit', class: 'primary' }, 'Créer la tâche')
+
+		const form = h('form', {
+			class: 'wm-compose',
+			onsubmit: async (e) => {
+				e.preventDefault()
+				submit.disabled = true
+				submit.textContent = 'Création…'
+				const pid = parseInt(project.value, 10)
+				try { localStorage.setItem('webmail.project', String(pid)) } catch (err) { /* ignore */ }
+				const header = '**E-mail de** ' + personLabel(m.from) + ' — ' + formatDate(m.date, true)
+					+ (m.to && m.to.length ? '\n**À** ' + m.to.map(personLabel).join(', ') : '')
+				let description = header
+				if (withText.checked) {
+					const text = plainText(m.body).slice(0, 4000)
+					if (text) description += '\n\n' + text.split('\n').map((l) => '> ' + l).join('\n')
+				}
+				try {
+					const task = await gp('/projects/' + pid + '/tasks', {
+						method: 'POST',
+						body: {
+							title: title.value.trim().slice(0, 250),
+							description,
+							type: 'task',
+							status: 'todo',
+							priority: parseInt(priority.value, 10),
+							endDate: due.value || null,
+						},
+					})
+					let joined = 0
+					const failed = []
+					if (withFiles.checked && files.length) {
+						const detail = await gp('/projects/' + pid)
+						if (!detail.folderPath) {
+							failed.push('dossier du projet inaccessible')
+						} else {
+							const dir = detail.folderPath + '/E-mails'
+							for (const a of files) {
+								try {
+									const res = await api('/accounts/' + state.accountId + '/attachment/save', { method: 'POST', body: { attachmentId: a.id, path: dir } })
+									await gp('/projects/' + pid + '/attachments/link', { method: 'POST', body: { taskId: task.id, path: res.path } })
+									joined++
+								} catch (err) {
+									failed.push(a.name)
+								}
+							}
+						}
+					}
+					close()
+					const link = OC.generateUrl('/apps/gestionprojets/projects/{p}/tasks/{t}', { p: pid, t: task.id })
+					const t = h('div', { class: 'wm-toast', role: 'status' },
+						'Tâche créée' + (joined ? ' avec ' + joined + ' pièce(s) jointe(s)' : '') + ' · ',
+						h('a', { href: link, target: '_blank' }, 'Ouvrir la tâche'))
+					document.body.appendChild(t)
+					setTimeout(() => t.classList.add('wm-toast-hide'), 7000)
+					setTimeout(() => t.remove(), 7600)
+					if (failed.length) toast('Non joint : ' + failed.join(', '), true)
+				} catch (err) {
+					toast(err.message, true)
+					submit.disabled = false
+					submit.textContent = 'Créer la tâche'
+				}
+			},
+		},
+		h('label', { class: 'wm-field' }, h('span', {}, 'Projet'), project),
+		h('label', { class: 'wm-field' }, h('span', {}, 'Tâche'), title),
+		h('div', { class: 'wm-row' },
+			h('label', { class: 'wm-field' }, h('span', {}, 'Échéance'), due),
+			h('label', { class: 'wm-field' }, h('span', {}, 'Priorité'), priority)),
+		h('label', { class: 'wm-check' }, withText, ' Reprendre le texte du message dans la description'),
+		files.length
+			? h('label', { class: 'wm-check' }, withFiles, ' Joindre les pièces jointes (' + files.length + ') : enregistrées dans le dossier partagé du projet')
+			: null,
+		h('div', { class: 'wm-compose-actions' },
+			submit,
+			h('button', { type: 'button', onclick: close }, 'Annuler')),
+		)
+		box.appendChild(form)
+		title.focus()
+		title.select()
 	}
 
 	// ------------------------------------------------------------------
@@ -776,6 +962,7 @@
 		if (!root) return
 		try { state.domains = JSON.parse(root.dataset.domains || '[]') } catch (e) { state.domains = [] }
 		state.isAdmin = root.dataset.isAdmin === '1'
+		state.projectsEnabled = root.dataset.projects === '1'
 
 		try {
 			state.accounts = await api('/accounts')
@@ -795,6 +982,10 @@
 		try { saved = parseInt(localStorage.getItem('webmail.account') || '', 10) } catch (e) { /* ignore */ }
 		const first = state.accounts.find((a) => a.id === saved) || state.accounts[0]
 		await selectAccount(first.id)
+
+		// Lien d'écriture (?to=…&subject=…&body=…), utilisé par Gestion de projets et les liens mailto:
+		const compose = composeFromUrl()
+		if (compose) openCompose('new', null, compose)
 
 		clearInterval(refreshTimer)
 		refreshTimer = setInterval(refresh, REFRESH_MS)

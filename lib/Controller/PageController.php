@@ -6,6 +6,7 @@ namespace OCA\Webmail\Controller;
 
 use OCA\Webmail\AppInfo\Application;
 use OCA\Webmail\Service\ServerConfigService;
+use OCP\App\IAppManager;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
@@ -22,6 +23,7 @@ class PageController extends Controller {
 		private ServerConfigService $servers,
 		private IUserSession $userSession,
 		private IGroupManager $groupManager,
+		private IAppManager $appManager,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -36,6 +38,8 @@ class PageController extends Controller {
 		$response = new TemplateResponse(Application::APP_ID, 'main', [
 			'domains' => $this->servers->getDomains(),
 			'isAdmin' => $user !== null && $this->groupManager->isAdmin($user->getUID()),
+			// Intégration Gestion de projets (tâche à partir d'un message)
+			'projects' => $user !== null && $this->appManager->isEnabledForUser('gestionprojets', $user),
 		]);
 
 		// The message body is rendered in a sandboxed srcdoc iframe which

@@ -25,6 +25,22 @@ Elle passe par **Exchange Web Services (EWS)**, l'API native d'Exchange, et non 
 
 Les messages envoyés sont enregistrés par Exchange dans « Éléments envoyés ». Ils apparaissent donc aussi dans Outlook et sur les téléphones.
 
+## Intégration Gestion de projets
+
+Si l'application **Gestion de projets** (`gestionprojets`) est installée :
+
+- **📋 Projet** (barre d'outils d'un message) : crée une tâche dans un de vos projets (rôle membre ou gestionnaire)
+  à partir du message — titre repris de l'objet, expéditeur, destinataires, date et texte du message cités dans la
+  description, échéance et priorité au choix. Les **pièces jointes** sont enregistrées dans le dossier partagé du
+  projet (sous-dossier `E-mails`) et rattachées à la tâche : toute l'équipe y a accès. Un lien ouvre la tâche créée.
+- **Écrire depuis un projet** : « Écrire à l'équipe » et les boutons « Écrire » de Gestion de projets ouvrent ce
+  webmail avec destinataires, objet et texte préremplis.
+
+Le webmail accepte pour cela un **lien d'écriture** : `/apps/webmail/?to=…&cc=…&bcc=…&subject=…&body=…` (ou
+`?mailto=mailto:…`), utilisable par n'importe quelle application ou page.
+
+![Créer une tâche de projet à partir d'un message](docs/capture-projet.png)
+
 ## Prérequis
 
 - Nextcloud 28 à 32, PHP 8.1 ou plus récent, avec les extensions `curl` et `dom`
