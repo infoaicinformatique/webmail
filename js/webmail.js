@@ -1860,6 +1860,7 @@
 			if (role === 'inbox') parts.push(item('wm-ctx-snooze', '⏰', _('Reporter…'), null, () => snoozeMenu(li, m)))
 			if (!['sentitems', 'drafts', 'outbox'].includes(role)) parts.push(item('wm-ctx-reply-later', '⏳', _('Répondre plus tard…'), null, () => replyLaterMenu(li, m)))
 			if (hasDeck()) parts.push(item('wm-ctx-deck', '🗂', _('Carte Deck…'), null, () => messageToDeck(m)))
+			if (hasProjects()) parts.push(item('wm-ctx-project', '📌', _('Tâche de projet…'), null, () => messageToProject(m)))
 		}
 		parts.push(sep())
 		if (canArchive(role)) parts.push(item('wm-ctx-archive', '🗄', _('Archiver'), 'E', () => archiveMessages(ids)))
@@ -4447,6 +4448,7 @@
 		section(_('Créer à partir du message'),
 			item('wm-note-btn', '📝', _('Une note'), () => messageToNote(m), _('Garder ce message comme note (Nextcloud Notes)')),
 			hasDeck() ? item('wm-deck-btn', '🗂', _('Une carte Deck…'), () => messageToDeck(m), _('Créer une carte dans un tableau de Nextcloud Deck')) : null,
+			hasProjects() ? item('wm-project-btn', '📌', _('Une tâche de projet…'), () => messageToProject(m), _('Créer une tâche dans un projet de Gestion de projets, avec les pièces jointes')) : null,
 			window.WebmailModules.tasks ? item('wm-task-from-msg', '✅', _('Une tâche'), () => taskFromMessage(m)) : null,
 			window.WebmailModules.calendar ? item('wm-event-from-msg', '📅', _('Un événement'), () => eventFromMessage(m)) : null,
 			item('wm-rule-from-msg', '📋', _('Une règle…'), () => ruleFromMessage(m), _('Créer une règle pour les messages de cet expéditeur')))
@@ -6011,6 +6013,120 @@
 		h('p', { class: 'wm-muted' }, _('La carte reprend l\'expéditeur, la date, le texte du message et un lien pour le rouvrir ici.')),
 		h('div', { class: 'wm-form-actions' }, h('button', { type: 'button', onclick: close }, _('Annuler')), submit)))
 		await loadStacks()
+		title.focus()
+	}
+
+	/** Gestion de projets there for this user (« Une tâche de projet »). */
+	const hasProjects = () => root.dataset.projects === '1'
+
+	/** The REST API of Gestion de projets, with the session. */
+	async function projectsApi(path, body) {
+		const init = { method: body ? 'POST' : 'GET', credentials: 'same-origin', headers: { requesttoken: OC.requestToken, Accept: 'application/json' } }
+		if (body) {
+			init.headers['Content-Type'] = 'application/json'
+			init.body = JSON.stringify(body)
+		}
+		let res
+		try {
+			res = await fetch(OC.generateUrl('/apps/gestionprojets/api/v1' + path), init)
+		} catch (e) { throw new Error(_('Gestion de projets ne répond pas')) }
+		let data = null
+		try { data = await res.json() } catch (e) { /* no body */ }
+		if (!res.ok) throw new Error((data && data.message) || _('Gestion de projets a refusé la demande (erreur {status})', { status: res.status }))
+		return data
+	}
+
+	/**
+	 * « Une tâche de projet »: the message as a task of a project of Gestion de projets (its subject as
+	 * title, its sender, date, text and a link back to it), with a due date and a priority. Its attachments
+	 * are saved in the project's shared folder (« E-mails ») and attached to the task: all the team sees them.
+	 */
+	async function messageToProject(m) {
+		const overlay = h('div', { class: 'wm-overlay' })
+		const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey) }
+		const onKey = (e) => { if (e.key === 'Escape') close() }
+		document.addEventListener('keydown', onKey)
+		overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) close() })
+		const heading = _('Créer une tâche de projet')
+		const body = h('div', { class: 'wm-deck-body' }, h('span', { class: 'icon-loading' }))
+		overlay.appendChild(h('div', { class: 'wm-modal wm-modal-small wm-deck-dialog wm-project-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': heading },
+			h('div', { class: 'wm-modal-header' }, h('h2', {}, heading), h('button', { class: 'wm-modal-close', 'aria-label': _('Fermer'), onclick: close }, '✕')),
+			body))
+		document.body.appendChild(overlay)
+		let projects, card
+		try {
+			[projects, card] = await Promise.all([
+				projectsApi('/projects'),
+				api('/accounts/' + state.accountId + '/message/card', { query: { itemId: m.id } }),
+			])
+		} catch (e) { close(); toast(e.message, true); return }
+		// the projects open to the user's tasks (member or manager, not archived)
+		projects = projects.filter((p) => !p.archived && (p.role === 'manager' || p.role === 'member'))
+		clear(body)
+		if (!projects.length) {
+			body.appendChild(h('p', {}, _('Aucun projet en cours où vous pouvez ajouter une tâche (rôle membre ou gestionnaire).')))
+			return
+		}
+		let last = null
+		try { last = Number(localStorage.getItem('webmail.project')) || null } catch (e) { /* none */ }
+		const files = (m.attachments || []).filter((a) => !a.isInline && !a.isItem)
+		const field = (label, input) => h('label', { class: 'wm-field' }, h('span', {}, label), input)
+		const title = h('input', { type: 'text', name: 'title', maxlength: '250', required: true, value: card.title })
+		const projectSel = h('select', { name: 'project' }, projects.map((p) => h('option', { value: String(p.id), selected: p.id === last }, (p.code ? p.code + ' · ' : '') + p.name)))
+		const due = h('input', { type: 'date', name: 'due' })
+		const priority = h('select', { name: 'priority' },
+			[[0, _('Basse')], [1, _('Normale')], [2, _('Haute')], [3, _('Urgente')]].map(([v, l]) => h('option', { value: String(v), selected: v === 1 }, l)))
+		const withFiles = h('input', { type: 'checkbox', name: 'files', checked: true })
+		const submit = h('button', { type: 'submit', class: 'primary' }, _('Créer la tâche'))
+		body.appendChild(h('form', {
+			class: 'wm-deck-form',
+			onsubmit: async (e) => {
+				e.preventDefault()
+				if (!title.value.trim()) return
+				submit.disabled = true
+				const projectId = Number(projectSel.value)
+				try {
+					const task = await projectsApi('/projects/' + projectId + '/tasks', {
+						title: title.value.trim(), description: card.description, type: 'task', status: 'todo',
+						priority: Number(priority.value), endDate: due.value || null,
+					})
+					try { localStorage.setItem('webmail.project', String(projectId)) } catch (ex) { /* not kept */ }
+					// the attachments: in the project's shared folder, then attached to the task
+					let joined = 0
+					const failed = []
+					if (files.length && withFiles.checked) {
+						const project = await projectsApi('/projects/' + projectId)
+						for (const a of files) {
+							try {
+								if (!project.folderPath) throw new Error('no folder')
+								const saved = await api('/accounts/' + state.accountId + '/attachment/save', { method: 'POST', body: { attachmentId: a.id, path: project.folderPath + '/E-mails' } })
+								await projectsApi('/projects/' + projectId + '/attachments/link', { taskId: task.id, path: saved.path })
+								joined++
+							} catch (ex) { failed.push(a.name) }
+						}
+					}
+					close()
+					const name = projectSel.selectedOptions[0].textContent
+					toast(joined
+						? _('Tâche créée dans {project}, avec {count} pièce(s) jointe(s)', { project: name, count: joined })
+						: _('Tâche créée dans {project}', { project: name }), false, {
+						label: _('Ouvrir la tâche'),
+						run: () => window.open(OC.generateUrl('/apps/gestionprojets/projects/{project}/tasks/{task}', { project: projectId, task: task.id }), '_blank', 'noopener'),
+					})
+					if (failed.length) toast(_('Pièces jointes non enregistrées : {names}', { names: failed.join(', ') }), true)
+				} catch (ex) {
+					submit.disabled = false
+					toast(ex.message, true)
+				}
+			},
+		},
+		field(_('Titre'), title),
+		field(_('Projet'), projectSel),
+		field(_('Échéance (facultatif)'), due),
+		field(_('Priorité'), priority),
+		files.length ? h('label', { class: 'wm-project-files' }, withFiles, ' ', _('Joindre les pièces jointes ({count}) : enregistrées dans le dossier partagé du projet', { count: files.length })) : null,
+		h('p', { class: 'wm-muted' }, _('La tâche reprend l\'expéditeur, la date, le texte du message et un lien pour le rouvrir ici.')),
+		h('div', { class: 'wm-form-actions' }, h('button', { type: 'button', onclick: close }, _('Annuler')), submit)))
 		title.focus()
 	}
 

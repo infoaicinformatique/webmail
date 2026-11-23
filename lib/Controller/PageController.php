@@ -83,6 +83,8 @@ class PageController extends Controller {
 			'talk' => $user !== null && $this->apps->isEnabledForUser('spreed', $user),
 			// Nextcloud Deck: a card from a message
 			'deck' => $user !== null && $this->apps->isEnabledForUser('deck', $user),
+			// Gestion de projets: a project task from a message
+			'projects' => $user !== null && $this->apps->isEnabledForUser('gestionprojets', $user),
 			// video meetings with Element Call (Matrix) or another service, set by the administrator
 			// (else, the chat of the organisation found among the « Sites externes »: before Talk)
 			'visio' => $visio['visio'],
