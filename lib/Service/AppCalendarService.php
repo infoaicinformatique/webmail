@@ -23,7 +23,7 @@ class AppCalendarService {
 	public const PROGRESS = 'X-GESTIONPROJETS-PROGRESS';
 	public const STATUS = 'X-GESTIONPROJETS-STATUS';
 
-	/** @var array<string, array<string, object>> user → calendar name → calendar */
+	/** @var array<string, array<string, object>> user and component → calendar name → calendar */
 	private array $cache = [];
 
 	public static function key(string $name): string {
@@ -39,13 +39,15 @@ class AppCalendarService {
 	}
 
 	/**
-	 * The calendars of events (not the lists of tasks) of the apps, by name.
+	 * The calendars of the apps of one component, by name: events (VEVENT, the Agenda) or lists of tasks
+	 * (VTODO, the Tasks: « Mes tâches de projet », « Tâches : <projet> »).
 	 *
 	 * @return array<string, object> name → Sabre calendar (OCA\DAV\CalDAV\Integration\ExternalCalendar)
 	 */
-	public function calendars(string $userId): array {
-		if (isset($this->cache[$userId])) {
-			return $this->cache[$userId];
+	public function calendars(string $userId, string $component = 'VEVENT'): array {
+		$cacheKey = $userId . '|' . $component;
+		if (isset($this->cache[$cacheKey])) {
+			return $this->cache[$cacheKey];
 		}
 		$out = [];
 		foreach (self::PROVIDERS as $class) {
@@ -56,7 +58,7 @@ class AppCalendarService {
 				$provider = \OCP\Server::get($class);
 				foreach ($provider->fetchAllForCalendarHome('principals/users/' . $userId) as $cal) {
 					$components = $cal->getProperties([])[self::COMPONENTS] ?? null;
-					if (is_object($components) && method_exists($components, 'getValue') && !in_array('VEVENT', (array)$components->getValue(), true)) {
+					if (is_object($components) && method_exists($components, 'getValue') && !in_array($component, (array)$components->getValue(), true)) {
 						continue;
 					}
 					$out[(string)$cal->getName()] = $cal;
@@ -65,12 +67,12 @@ class AppCalendarService {
 				// an app that cannot list its calendars: left out, the Agenda still shows
 			}
 		}
-		return $this->cache[$userId] = $out;
+		return $this->cache[$cacheKey] = $out;
 	}
 
 	/** @throws MailException */
-	public function find(string $userId, string $key): object {
-		return $this->calendars($userId)[self::nameOf($key)] ?? throw new MailException('Agenda Nextcloud inconnu');
+	public function find(string $userId, string $key, string $component = 'VEVENT'): object {
+		return $this->calendars($userId, $component)[self::nameOf($key)] ?? throw new MailException('Agenda Nextcloud inconnu');
 	}
 
 	public static function canEdit(object $cal, string $userId): bool {
@@ -87,9 +89,9 @@ class AppCalendarService {
 	 *
 	 * @return list<array<string, mixed>>
 	 */
-	public function list(string $userId): array {
+	public function list(string $userId, string $component = 'VEVENT'): array {
 		$out = [];
-		foreach ($this->calendars($userId) as $name => $cal) {
+		foreach ($this->calendars($userId, $component) as $name => $cal) {
 			$props = $cal->getProperties([]);
 			$out[] = [
 				'key' => self::key($name),

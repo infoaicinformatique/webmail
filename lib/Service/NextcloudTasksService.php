@@ -19,6 +19,11 @@ use Sabre\VObject\Reader;
 class NextcloudTasksService {
 	private const READ_ONLY = '{http://owncloud.org/ns}read-only';
 
+	public function __construct(
+		private AppCalendarService $apps,
+	) {
+	}
+
 	public function available(): bool {
 		return class_exists(\OCA\DAV\CalDAV\CalDavBackend::class) && class_exists(Reader::class);
 	}
@@ -54,6 +59,11 @@ class NextcloudTasksService {
 				'color' => NcCalendarRules::color($c['{http://apple.com/ns/ical/}calendar-color'] ?? null),
 			];
 		}
+		// the lists of apps (Gestion de projets : « Mes tâches de projet », one per project)
+		foreach ($this->apps->list($userId, 'VTODO') as $l) {
+			$out[] = ['key' => $l['key'], 'name' => $l['name'], 'default' => false, 'kind' => 'nextcloud',
+				'canEdit' => $l['canEdit'], 'color' => $l['color'], 'app' => true];
+		}
 		return $out;
 	}
 
@@ -65,6 +75,9 @@ class NextcloudTasksService {
 					throw new MailException('Cette liste de tâches Nextcloud est en lecture seule pour vous');
 				}
 				$l['id'] = (int)NcCalendarRules::calendarId($key);
+				if (AppCalendarService::isKey($key)) {
+					$l['app'] = $this->apps->find($userId, $key, 'VTODO');
+				}
 				return $l;
 			}
 		}
@@ -74,29 +87,19 @@ class NextcloudTasksService {
 	/** @return list<array<string, mixed>> the tasks, as EwsTasks::list() gives them */
 	public function tasks(string $userId, string $key, bool $withCompleted = false): array {
 		$list = $this->list($userId, $key);
-		$backend = $this->backend();
-		$uris = $backend->calendarQuery($list['id'], [
-			'name' => 'VCALENDAR',
-			'comp-filters' => [['name' => 'VTODO', 'comp-filters' => [], 'prop-filters' => [], 'is-not-defined' => false, 'time-range' => null]],
-			'prop-filters' => [],
-			'is-not-defined' => false,
-			'time-range' => null,
-		]);
 		$tasks = [];
-		foreach (array_chunk($uris, 200) as $chunk) {
-			foreach ($backend->getMultipleCalendarObjects($list['id'], $chunk) as $object) {
-				try {
-					$todo = self::todo(self::read($object));
-				} catch (\Throwable) {
-					continue;
-				}
-				if ($todo === null) {
-					continue;
-				}
-				$task = self::task($todo, (string)$object['uri']);
-				if ($withCompleted || !$task['done']) {
-					$tasks[] = $task;
-				}
+		foreach ($this->objects($list) as $object) {
+			try {
+				$todo = self::todo(self::read($object));
+			} catch (\Throwable) {
+				continue;
+			}
+			if ($todo === null) {
+				continue;
+			}
+			$task = self::task($todo, (string)$object['uri']);
+			if ($withCompleted || !$task['done']) {
+				$tasks[] = $task;
 			}
 		}
 		return EwsTasks::sort($tasks);
@@ -105,7 +108,7 @@ class NextcloudTasksService {
 	/** @return array<string, mixed> one task with its notes */
 	public function get(string $userId, string $key, string $id): array {
 		$list = $this->list($userId, $key);
-		$todo = self::todo($this->load($list['id'], $id)) ?? throw new MailException('Tâche introuvable');
+		$todo = self::todo($this->load($list, $id)) ?? throw new MailException('Tâche introuvable');
 		return self::task($todo, $id) + ['notes' => (string)($todo->DESCRIPTION ?? '')];
 	}
 
@@ -120,6 +123,11 @@ class NextcloudTasksService {
 		$todo->add('CREATED', new \DateTimeImmutable('now', new \DateTimeZone('UTC')));
 		self::apply($todo, $t);
 		$uri = $uid . '.ics';
+		if (isset($list['app'])) {
+			// a project: the task is created in the project
+			$this->appWrite(fn () => $list['app']->createFile($uri, $vcal->serialize()));
+			return $uri;
+		}
 		$this->backend()->createCalendarObject($list['id'], $uri, $vcal->serialize());
 		return $uri;
 	}
@@ -127,25 +135,29 @@ class NextcloudTasksService {
 	/** @param array<string, mixed> $data the form */
 	public function update(string $userId, string $key, string $id, array $data): void {
 		$list = $this->list($userId, $key, true);
-		$vcal = $this->load($list['id'], $id);
+		$vcal = $this->load($list, $id);
 		$todo = self::todo($vcal) ?? throw new MailException('Tâche introuvable');
 		self::apply($todo, EwsTasks::normalize($data));
-		$this->backend()->updateCalendarObject($list['id'], $id, $vcal->serialize());
+		$this->save($list, $id, $vcal->serialize());
 	}
 
 	/** Done, or to do again. */
 	public function complete(string $userId, string $key, string $id, bool $done): void {
 		$list = $this->list($userId, $key, true);
-		$vcal = $this->load($list['id'], $id);
+		$vcal = $this->load($list, $id);
 		$todo = self::todo($vcal) ?? throw new MailException('Tâche introuvable');
 		self::setDone($todo, $done);
 		self::touch($todo);
-		$this->backend()->updateCalendarObject($list['id'], $id, $vcal->serialize());
+		$this->save($list, $id, $vcal->serialize());
 	}
 
 	public function delete(string $userId, string $key, string $id): void {
 		$list = $this->list($userId, $key, true);
-		$this->load($list['id'], $id);
+		$this->load($list, $id);
+		if (isset($list['app'])) {
+			$this->appWrite(fn () => $list['app']->getChild($id)->delete());
+			return;
+		}
 		$backend = $this->backend();
 		try {
 			$backend->deleteCalendarObject($list['id'], $id);
@@ -157,11 +169,70 @@ class NextcloudTasksService {
 
 	// ------------------------------------------------------------------
 
-	private function load(int $calendarId, string $uri): VCalendar {
+	/**
+	 * The objects of a list (all its tasks).
+	 * @param array<string, mixed> $list
+	 * @return iterable<array{uri: string, calendardata: mixed}>
+	 */
+	private function objects(array $list): iterable {
+		$filters = [
+			'name' => 'VCALENDAR',
+			'comp-filters' => [['name' => 'VTODO', 'comp-filters' => [], 'prop-filters' => [], 'is-not-defined' => false, 'time-range' => null]],
+			'prop-filters' => [],
+			'is-not-defined' => false,
+			'time-range' => null,
+		];
+		if (isset($list['app'])) {
+			foreach ($list['app']->getChildren() as $child) {
+				try {
+					yield ['uri' => (string)$child->getName(), 'calendardata' => (string)$child->get()];
+				} catch (\Throwable) {
+				}
+			}
+			return;
+		}
+		$backend = $this->backend();
+		foreach (array_chunk($backend->calendarQuery($list['id'], $filters), 200) as $chunk) {
+			yield from $backend->getMultipleCalendarObjects($list['id'], $chunk);
+		}
+	}
+
+	/** @param array<string, mixed> $list */
+	private function save(array $list, string $uri, string $data): void {
+		if (isset($list['app'])) {
+			$this->appWrite(fn () => $list['app']->getChild($uri)->put($data));
+			return;
+		}
+		$this->backend()->updateCalendarObject($list['id'], $uri, $data);
+	}
+
+	/**
+	 * A change to a list of an app: its refusal said as it is.
+	 * @throws MailException
+	 */
+	private function appWrite(callable $write): void {
+		try {
+			$write();
+		} catch (\Sabre\DAV\Exception $e) {
+			throw new MailException('Modification refusée : %s', [$e->getMessage()]);
+		}
+	}
+
+	/** @param array<string, mixed> $list */
+	private function load(array $list, string $uri): VCalendar {
 		if ($uri === '' || str_contains($uri, '/')) {
 			throw new MailException('Tâche introuvable');
 		}
-		$object = $this->backend()->getCalendarObject($calendarId, $uri);
+		if (isset($list['app'])) {
+			try {
+				return self::read(['calendardata' => (string)$list['app']->getChild($uri)->get()]);
+			} catch (MailException $e) {
+				throw $e;
+			} catch (\Throwable) {
+				throw new MailException('Tâche introuvable');
+			}
+		}
+		$object = $this->backend()->getCalendarObject($list['id'], $uri);
 		if (!is_array($object)) {
 			throw new MailException('Tâche introuvable');
 		}
