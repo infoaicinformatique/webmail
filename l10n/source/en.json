@@ -2136,5 +2136,6 @@
 	"Projet": "Project",
 	"Priorité": "Priority",
 	"Joindre les pièces jointes ({count}) : enregistrées dans le dossier partagé du projet": "Attach the attachments ({count}): saved in the shared folder of the project",
-	"La tâche reprend l'expéditeur, la date, le texte du message et un lien pour le rouvrir ici.": "The task contains the sender, the date, the text of the message and a link to open it here again."
+	"La tâche reprend l'expéditeur, la date, le texte du message et un lien pour le rouvrir ici.": "The task contains the sender, the date, the text of the message and a link to open it here again.",
+	"Modification refusée : %s": "Change refused: %s"
 }

@@ -1060,6 +1060,7 @@ OC.L10N.register(
     "Mode sombre activé": "Dark mode on",
     "Mode « %s » : choisissez Cron pour les alertes, rappels et messages reportés à l'heure": "“%s” mode: choose Cron for alerts, reminders and snoozed messages on time",
     "Modification": "Edit",
+    "Modification refusée : %s": "Change refused: %s",
     "Modifier": "Edit",
     "Modifier cette occurrence": "Edit this occurrence",
     "Modifier l'événement": "Edit the event",
