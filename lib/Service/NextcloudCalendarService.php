@@ -15,12 +15,19 @@ use Sabre\VObject\Reader;
  * Agenda of the webmail, next to the Exchange ones: read and, where the
  * user may, written — the same events as in the Calendar app of Nextcloud
  * and the phones synced with it. Times from the form are wall clock times
- * in the browser's time zone ($tz), as for Exchange.
+ * in the browser's time zone ($tz), as for Exchange. The calendars made by
+ * apps (Gestion de projets: one per project) are listed too, read and
+ * written through their CalDAV objects (AppCalendarService).
  */
 class NextcloudCalendarService {
 	/** the birthdays of the contacts: made by Nextcloud, not to edit */
 	private const BIRTHDAYS = 'contact_birthdays';
 	private const READ_ONLY = '{http://owncloud.org/ns}read-only';
+
+	public function __construct(
+		private AppCalendarService $apps,
+	) {
+	}
 
 	public function available(): bool {
 		return class_exists(\OCA\DAV\CalDAV\CalDavBackend::class) && class_exists(Reader::class);
@@ -67,7 +74,8 @@ class NextcloudCalendarService {
 				'hiddenByDefault' => $c['uri'] === self::BIRTHDAYS,
 			];
 		}
-		return $out;
+		// the calendars of apps (Gestion de projets)
+		return array_merge($out, $this->apps->list($userId));
 	}
 
 	/**
@@ -81,6 +89,9 @@ class NextcloudCalendarService {
 					throw new MailException('Cet agenda Nextcloud est en lecture seule pour vous');
 				}
 				$c['id'] = NcCalendarRules::calendarId($key);
+				if (AppCalendarService::isKey($key)) {
+					$c['app'] = $this->apps->find($userId, $key);
+				}
 				return $c;
 			}
 		}
@@ -93,40 +104,37 @@ class NextcloudCalendarService {
 			throw new MailException('Période invalide');
 		}
 		$cal = $this->calendar($userId, $key);
-		$backend = $this->backend();
-		$uris = $backend->calendarQuery($cal['id'], [
+		$filters = [
 			'name' => 'VCALENDAR',
 			'comp-filters' => [['name' => 'VEVENT', 'comp-filters' => [], 'prop-filters' => [], 'is-not-defined' => false,
 				'time-range' => ['start' => \DateTime::createFromImmutable($start), 'end' => \DateTime::createFromImmutable($end)]]],
 			'prop-filters' => [],
 			'is-not-defined' => false,
 			'time-range' => null,
-		]);
+		];
 		$zone = self::zone($tz);
 		$events = [];
-		foreach (array_chunk($uris, 100) as $chunk) {
-			foreach ($backend->getMultipleCalendarObjects($cal['id'], $chunk) as $object) {
-				try {
-					$data = $object['calendardata'];
-					$vcal = Reader::read(is_resource($data) ? (string)stream_get_contents($data) : (string)$data);
-					$recurring = self::master($vcal)?->RRULE !== null || self::master($vcal)?->RDATE !== null;
-					$overridden = [];
-					foreach ($vcal->select('VEVENT') as $e) {
-						if ($e->{'RECURRENCE-ID'} !== null) {
-							$overridden[self::occurrenceOf($e->{'RECURRENCE-ID'})] = true;
-						}
+		foreach ($this->objects($cal, $filters) as $object) {
+			try {
+				$data = $object['calendardata'];
+				$vcal = Reader::read(is_resource($data) ? (string)stream_get_contents($data) : (string)$data);
+				$recurring = self::master($vcal)?->RRULE !== null || self::master($vcal)?->RDATE !== null;
+				$overridden = [];
+				foreach ($vcal->select('VEVENT') as $e) {
+					if ($e->{'RECURRENCE-ID'} !== null) {
+						$overridden[self::occurrenceOf($e->{'RECURRENCE-ID'})] = true;
 					}
-					$expanded = $vcal->expand($start, $end, $zone);
-				} catch (\Throwable) {
-					continue; // a broken or too repetitive event: left out, as Nextcloud does
 				}
-				foreach ($expanded->select('VEVENT') as $e) {
-					if ($e->DTSTART === null) {
-						continue;
-					}
-					$rid = $recurring && $e->{'RECURRENCE-ID'} !== null ? self::occurrenceOf($e->{'RECURRENCE-ID'}) : null;
-					$events[] = $this->summary($e, (string)$object['uri'], $rid, $recurring ? (isset($overridden[$rid]) ? 'Exception' : 'Occurrence') : 'Single', $zone);
+				$expanded = $vcal->expand($start, $end, $zone);
+			} catch (\Throwable) {
+				continue; // a broken or too repetitive event: left out, as Nextcloud does
+			}
+			foreach ($expanded->select('VEVENT') as $e) {
+				if ($e->DTSTART === null) {
+					continue;
 				}
+				$rid = $recurring && $e->{'RECURRENCE-ID'} !== null ? self::occurrenceOf($e->{'RECURRENCE-ID'}) : null;
+				$events[] = $this->summary($e, (string)$object['uri'], $rid, $recurring ? (isset($overridden[$rid]) ? 'Exception' : 'Occurrence') : 'Single', $zone);
 			}
 		}
 		return $events;
@@ -148,7 +156,7 @@ class NextcloudCalendarService {
 	public function event(string $userId, string $key, string $id, string $tz): array {
 		$cal = $this->calendar($userId, $key);
 		[$uri, $rid] = NcCalendarRules::splitId($id);
-		$vcal = $this->load($cal['id'], $uri);
+		$vcal = $this->load($cal, $uri);
 		$zone = self::zone($tz);
 		$recurring = self::master($vcal)?->RRULE !== null || self::master($vcal)?->RDATE !== null;
 		$e = $rid === null ? self::master($vcal) : $this->instance($vcal, $rid, $zone);
@@ -164,7 +172,7 @@ class NextcloudCalendarService {
 	public function series(string $userId, string $key, string $id, string $tz): array {
 		$cal = $this->calendar($userId, $key);
 		[$uri] = NcCalendarRules::splitId($id);
-		$vcal = $this->load($cal['id'], $uri);
+		$vcal = $this->load($cal, $uri);
 		$m = self::master($vcal);
 		if ($m === null || $m->RRULE === null) {
 			throw new MailException('Série introuvable');
@@ -186,6 +194,11 @@ class NextcloudCalendarService {
 		$e->add('CREATED', new \DateTimeImmutable('now', new \DateTimeZone('UTC')));
 		$this->apply($vcal, $e, $d, $tz, true);
 		$uri = $uid . '.ics';
+		if (isset($cal['app'])) {
+			// a project: the event becomes a task of the project
+			$this->appWrite(fn () => $cal['app']->createFile($uri, $vcal->serialize()));
+			return $uri;
+		}
 		$this->backend()->createCalendarObject($cal['id'], $uri, $vcal->serialize());
 		return $uri;
 	}
@@ -197,8 +210,12 @@ class NextcloudCalendarService {
 	public function update(string $userId, string $key, string $id, array $data, string $tz, bool $series = false): void {
 		$cal = $this->calendar($userId, $key, true);
 		[$uri, $rid] = NcCalendarRules::splitId($id);
-		$vcal = $this->load($cal['id'], $uri);
+		$vcal = $this->load($cal, $uri);
 		$d = EwsCalendar::normalize($data);
+		if (isset($cal['app'])) {
+			// the progress shown after the title is not part of it
+			$d['subject'] = AppCalendarService::title((string)$d['subject']);
+		}
 		if ($rid === null || $series) {
 			$m = self::master($vcal) ?? throw new MailException('Événement introuvable');
 			$this->apply($vcal, $m, $d, $tz, $series || $m->RRULE === null);
@@ -206,25 +223,29 @@ class NextcloudCalendarService {
 			$d['recurrence'] = null;
 			$this->apply($vcal, $this->overrideFor($vcal, $rid, self::zone($tz)), $d, $tz, false);
 		}
-		$this->backend()->updateCalendarObject($cal['id'], $uri, $vcal->serialize());
+		$this->save($cal, $uri, $vcal->serialize());
 	}
 
 	/** Drag and drop: new start and end, the rest kept. */
 	public function move(string $userId, string $key, string $id, string $start, string $end, bool $allDay, string $tz): void {
 		$cal = $this->calendar($userId, $key, true);
 		[$uri, $rid] = NcCalendarRules::splitId($id);
-		$vcal = $this->load($cal['id'], $uri);
+		$vcal = $this->load($cal, $uri);
 		$d = EwsCalendar::normalize(['start' => $start, 'end' => $end, 'allDay' => $allDay, 'subject' => 'x']);
 		$e = $rid === null ? (self::master($vcal) ?? throw new MailException('Événement introuvable')) : $this->overrideFor($vcal, $rid, self::zone($tz));
 		$this->setTimes($e, $d, $tz);
 		self::touch($e);
-		$this->backend()->updateCalendarObject($cal['id'], $uri, $vcal->serialize());
+		$this->save($cal, $uri, $vcal->serialize());
 	}
 
 	/** An event, a series ($series), or one occurrence (left out of its series). */
 	public function delete(string $userId, string $key, string $id, bool $series = false): void {
 		$cal = $this->calendar($userId, $key, true);
 		[$uri, $rid] = NcCalendarRules::splitId($id);
+		if (isset($cal['app'])) {
+			$this->appWrite(fn () => $cal['app']->getChild($uri)->delete());
+			return;
+		}
 		$backend = $this->backend();
 		if ($rid === null || $series) {
 			try {
@@ -236,7 +257,7 @@ class NextcloudCalendarService {
 			}
 			return;
 		}
-		$vcal = $this->load($cal['id'], $uri);
+		$vcal = $this->load($cal, $uri);
 		$m = self::master($vcal) ?? throw new MailException('Événement introuvable');
 		$override = self::override($vcal, $rid);
 		if ($override !== null) {
@@ -251,13 +272,68 @@ class NextcloudCalendarService {
 			$m->add('EXDATE', $at->format('Ymd'), ['VALUE' => 'DATE']);
 		}
 		self::touch($m);
-		$backend->updateCalendarObject($cal['id'], $uri, $vcal->serialize());
+		$this->save($cal, $uri, $vcal->serialize());
 	}
 
 	// ------------------------------------------------------------------
 
-	private function load(int $calendarId, string $uri): VCalendar {
-		$object = $this->backend()->getCalendarObject($calendarId, $uri);
+	/**
+	 * The objects of a calendar matching a CalDAV query.
+	 * @param array<string, mixed> $cal
+	 * @return iterable<array{uri: string, calendardata: mixed}>
+	 */
+	private function objects(array $cal, array $filters): iterable {
+		if (isset($cal['app'])) {
+			foreach ($cal['app']->calendarQuery($filters) as $name) {
+				try {
+					yield ['uri' => (string)$name, 'calendardata' => (string)$cal['app']->getChild($name)->get()];
+				} catch (\Throwable) {
+				}
+			}
+			return;
+		}
+		$backend = $this->backend();
+		foreach (array_chunk($backend->calendarQuery($cal['id'], $filters), 100) as $chunk) {
+			yield from $backend->getMultipleCalendarObjects($cal['id'], $chunk);
+		}
+	}
+
+	/** @param array<string, mixed> $cal */
+	private function save(array $cal, string $uri, string $data): void {
+		if (isset($cal['app'])) {
+			$this->appWrite(fn () => $cal['app']->getChild($uri)->put($data));
+			return;
+		}
+		$this->backend()->updateCalendarObject($cal['id'], $uri, $data);
+	}
+
+	/**
+	 * A change to a calendar of an app: its refusal (« the task cannot be deleted here »…) said as it is.
+	 * @throws MailException
+	 */
+	private function appWrite(callable $write): void {
+		try {
+			$write();
+		} catch (\Sabre\DAV\Exception $e) {
+			throw new MailException('Modification refusée : %s', [$e->getMessage()]);
+		}
+	}
+
+	/** @param array<string, mixed> $cal */
+	private function load(array $cal, string $uri): VCalendar {
+		if (isset($cal['app'])) {
+			try {
+				$data = (string)$cal['app']->getChild($uri)->get();
+			} catch (\Throwable) {
+				throw new MailException('Événement introuvable');
+			}
+			$vcal = Reader::read($data);
+			if (!$vcal instanceof VCalendar) {
+				throw new MailException('Événement illisible');
+			}
+			return $vcal;
+		}
+		$object = $this->backend()->getCalendarObject($cal['id'], $uri);
 		if (!is_array($object) || !isset($object['calendardata'])) {
 			throw new MailException('Événement introuvable');
 		}
@@ -408,7 +484,9 @@ class NextcloudCalendarService {
 		return [
 			'id' => NcCalendarRules::eventId($uri, $rid),
 			'changeKey' => '',
-			'subject' => (string)($e->SUMMARY ?? ''),
+			'subject' => AppCalendarService::subject((string)($e->SUMMARY ?? ''),
+				$e->{AppCalendarService::PROGRESS} !== null ? (string)$e->{AppCalendarService::PROGRESS} : null,
+				$e->{AppCalendarService::STATUS} !== null ? (string)$e->{AppCalendarService::STATUS} : null),
 			'start' => self::iso(self::startOf($e, $zone)),
 			'end' => self::iso(self::endOf($e, $zone)),
 			'allDay' => $allDay,
