@@ -4986,22 +4986,42 @@
 				}
 			} catch (e) { /* ignore */ }
 		}
-		frame.addEventListener('load', () => {
+		// set up once the text is there, without waiting for its pictures: « load » only comes
+		// once every image has been fetched, which can take seconds (the frame stayed small meanwhile)
+		let ready = false
+		const setUp = () => {
+			if (ready) return true
+			let doc
+			try { doc = frame.contentDocument } catch (e) { return true }
+			// (the empty page of a frame not yet filled does not count)
+			if (!doc || doc.URL !== 'about:srcdoc' || doc.readyState === 'loading' || !doc.body) return false
+			ready = true
 			resize()
 			// an e-mail address in the message: a new message here, not another program
-			try {
-				frame.contentDocument.addEventListener('click', (e) => {
-					const a = e.target.closest && e.target.closest('a[href]')
-					if (!a || !/^mailto:/i.test(a.getAttribute('href'))) return
-					e.preventDefault()
-					openCompose('new', null, parseMailto(a.getAttribute('href')))
-				})
-			} catch (e) { /* ignore */ }
-			try {
-				frame.contentDocument.querySelectorAll('img').forEach((img) => img.addEventListener('load', resize))
-			} catch (e) { /* ignore */ }
+			doc.addEventListener('click', (e) => {
+				const a = e.target.closest && e.target.closest('a[href]')
+				if (!a || !/^mailto:/i.test(a.getAttribute('href'))) return
+				e.preventDefault()
+				openCompose('new', null, parseMailto(a.getAttribute('href')))
+			})
+			// then as tall as the content each time it changes (pictures arriving, fonts, width)
+			if (window.ResizeObserver) {
+				new ResizeObserver(() => resize()).observe(doc.body)
+			}
+			doc.querySelectorAll('img').forEach((img) => img.addEventListener('load', resize))
+			return true
+		}
+		const poll = (tries) => {
+			if (setUp() || tries <= 0) return
+			setTimeout(() => poll(tries - 1), 30)
+		}
+		frame.addEventListener('load', () => {
+			setUp()
+			resize()
 			setTimeout(resize, 500)
 		})
+		// (from its insertion in the page: the frame fills only once it is there)
+		requestAnimationFrame(() => poll(300))
 		return h('div', { class: 'wm-body' }, frame)
 	}
 

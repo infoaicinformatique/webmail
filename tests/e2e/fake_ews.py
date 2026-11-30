@@ -1245,7 +1245,10 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == '/_test/remove':
                 MESSAGES.pop(data.get('id', ''), None)
                 return self.send(200, '{}', {'Content-Type': 'application/json'})
-            files = [dict(name=a['name'], content_type=a.get('type', 'text/plain'), content=a.get('text', '').encode('utf-8'), inline=False) for a in data.get('attachments', [])]
+            # (with « cid »: a picture inside the text, its content given in base64)
+            files = [dict(name=a['name'], content_type=a.get('type', 'text/plain'),
+                          content=base64.b64decode(a['base64']) if a.get('base64') else a.get('text', '').encode('utf-8'),
+                          inline=bool(a.get('cid')), **({'content_id': a['cid']} if a.get('cid') else {})) for a in data.get('attachments', [])]
             extra = {'to': tuple(tuple(x) for x in data['to'])} if data.get('to') else {}
             if data.get('flagged'):
                 extra['flagged'] = True
