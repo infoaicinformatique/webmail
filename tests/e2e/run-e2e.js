@@ -6190,6 +6190,47 @@ async function main() {
 		await page.click('.wm-tab[data-module="mail"]')
 	})
 
+	await step('a long message is shown at its full height at once, its pictures still loading', async () => {
+		const fake = (path, body) => new Promise((resolve, reject) => {
+			const data = JSON.stringify(body)
+			const req = require('https').request({ host: 'localhost', port: 8443, path, method: 'POST', rejectUnauthorized: false, headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } }, (res) => {
+				let out = ''
+				res.on('data', (c) => { out += c })
+				res.on('end', () => resolve(JSON.parse(out || '{}')))
+			})
+			req.on('error', reject)
+			req.end(data)
+		})
+		// (300 × 200)
+		const PNG = 'iVBORw0KGgoAAAANSUhEUgAAASwAAADICAIAAADdvUsCAAABsUlEQVR42u3TQQ0AAAjEsFOHMDQhEBk8aFIFS5bqAQ5FAjAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQTKgCmBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAgmVAFMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBBMCJgQTAiaEnxZY0frWkzvtNQAAAABJRU5ErkJggg=='
+		const text = Array.from({ length: 40 }, (_, i) => '<p>Paragraphe ' + (i + 1) + ' du rapport mensuel, assez long pour dépasser la hauteur de départ du cadre.</p>').join('')
+		await fake('/_test/deliver', { subject: 'Rapport avec photo lente', sender: ['Agence Photo', 'photo@agence-test.example'], isRead: true,
+			body: text + '<p><img src="cid:photo@agence" alt="photo"></p>',
+			attachments: [{ name: 'photo.png', type: 'image/png', base64: PNG, cid: 'photo@agence' }] })
+		// the picture of the message takes its time (a slow server)
+		let release
+		const held = new Promise((r) => { release = r })
+		const slow = async (route) => { await held; route.continue().catch(() => {}) }
+		await page.route(/\/api\/accounts\/\d+\/attachment\?/, slow)
+		try {
+			await page.click('.wm-folder >> nth=0')
+			await page.click('.wm-list button[title="Actualiser"]')
+			await page.click('.wm-message:has-text("Rapport avec photo lente")')
+			// the whole text without waiting for the picture
+			await page.waitForFunction(() => {
+				const f = document.querySelector('.wm-body-frame')
+				return f && f.contentDocument && /Paragraphe 40/.test(f.contentDocument.body.textContent) && f.getBoundingClientRect().height > 900
+			}, null, { timeout: 4000 })
+			const h1 = await page.$eval('.wm-body-frame', (f) => f.getBoundingClientRect().height)
+			// and taller still once it has come
+			release()
+			await page.waitForFunction((before) => document.querySelector('.wm-body-frame').getBoundingClientRect().height >= before + 150, h1)
+		} finally {
+			release()
+			await page.unroute(/\/api\/accounts\/\d+\/attachment\?/, slow)
+		}
+	})
+
 	await step('sort: « Trier par » subject, size, then back to the date (kept after a reload)', async () => {
 		const subjects = () => page.$$eval('.wm-messages .wm-message-subject', (els) => els.map((e) => e.textContent))
 		await page.click('.wm-folder >> nth=0')
