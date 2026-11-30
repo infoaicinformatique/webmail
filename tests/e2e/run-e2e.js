@@ -6231,6 +6231,36 @@ async function main() {
 		}
 	})
 
+	await step('folder pane: the folders right under the views; a folder folded and unfolded, then all of them (kept)', async () => {
+		await page.click('.wm-folder >> nth=0')
+		// no empty space between the views (« Aujourd'hui »…) and the folders
+		const gap = await page.evaluate(() => document.querySelector('.wm-folder-tree').getBoundingClientRect().top - document.querySelector('.wm-today-nav').getBoundingClientRect().bottom)
+		assert.ok(gap < 60, 'gap: ' + gap)
+		const inbox = '.wm-folder-tree .wm-folder[data-folder-id="F-INBOX"]'
+		const clients = '.wm-folder-tree .wm-folder[data-folder-id="F-CLIENTS"]'
+		await page.waitForSelector(clients)
+		// a folder without sub-folders has no arrow
+		assert.ok(!(await page.$('.wm-folder-tree .wm-folder[data-folder-id="F-FACTURES"] .wm-folder-toggle')), 'no arrow on Factures')
+		await page.click(inbox + ' .wm-folder-toggle')
+		await page.waitForSelector(clients, { state: 'detached' })
+		assert.strictEqual(await page.getAttribute(inbox + ' .wm-folder-toggle', 'aria-expanded'), 'false')
+		// (the arrow only folds: the folder shown stays the same)
+		await page.waitForSelector(inbox + '.active')
+		await shot('136-folders-folded')
+		// kept after a reload
+		await page.reload()
+		await page.waitForSelector(inbox)
+		assert.ok(!(await page.$(clients)), 'still folded')
+		await page.click(inbox + ' .wm-folder-toggle')
+		await page.waitForSelector(clients)
+		// all at once
+		await page.click('.wm-folders-fold-all:has-text("Tout replier")')
+		await page.waitForSelector(clients, { state: 'detached' })
+		await page.click('.wm-folders-fold-all:has-text("Tout déplier")')
+		await page.waitForSelector(clients)
+		await page.waitForSelector('.wm-folders-fold-all:has-text("Tout replier")')
+	})
+
 	await step('sort: « Trier par » subject, size, then back to the date (kept after a reload)', async () => {
 		const subjects = () => page.$$eval('.wm-messages .wm-message-subject', (els) => els.map((e) => e.textContent))
 		await page.click('.wm-folder >> nth=0')
