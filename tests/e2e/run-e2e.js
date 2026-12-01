@@ -6219,7 +6219,7 @@ async function main() {
 			// the whole text without waiting for the picture
 			await page.waitForFunction(() => {
 				const f = document.querySelector('.wm-body-frame')
-				return f && f.contentDocument && /Paragraphe 40/.test(f.contentDocument.body.textContent) && f.getBoundingClientRect().height > 900
+				return f && f.contentDocument && f.contentDocument.body && /Paragraphe 40/.test(f.contentDocument.body.textContent) && f.getBoundingClientRect().height > 900
 			}, null, { timeout: 4000 })
 			const h1 = await page.$eval('.wm-body-frame', (f) => f.getBoundingClientRect().height)
 			// and taller still once it has come
