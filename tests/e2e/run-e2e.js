@@ -6204,7 +6204,7 @@ async function main() {
 		// (300 × 200)
 		const PNG = 'iVBORw0KGgoAAAANSUhEUgAAASwAAADICAIAAADdvUsCAAABsUlEQVR42u3TQQ0AAAjEsFOHMDQhEBk8aFIFS5bqAQ5FAjAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQTKgCmBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAgmVAFMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBBMCJgQTAiaEnxZY0frWkzvtNQAAAABJRU5ErkJggg=='
 		const text = Array.from({ length: 40 }, (_, i) => '<p>Paragraphe ' + (i + 1) + ' du rapport mensuel, assez long pour dépasser la hauteur de départ du cadre.</p>').join('')
-		await fake('/_test/deliver', { subject: 'Rapport avec photo lente', sender: ['Agence Photo', 'photo@agence-test.example'], isRead: true,
+		const report = await fake('/_test/deliver', { subject: 'Rapport avec photo lente', sender: ['Agence Photo', 'photo@agence-test.example'], isRead: true,
 			body: text + '<p><img src="cid:photo@agence" alt="photo"></p>',
 			attachments: [{ name: 'photo.png', type: 'image/png', base64: PNG, cid: 'photo@agence' }] })
 		// the picture of the message takes its time (a slow server)
@@ -6219,7 +6219,7 @@ async function main() {
 			// the whole text without waiting for the picture
 			await page.waitForFunction(() => {
 				const f = document.querySelector('.wm-body-frame')
-				return f && f.contentDocument && /Paragraphe 40/.test(f.contentDocument.body.textContent) && f.getBoundingClientRect().height > 900
+				return f && f.contentDocument && f.contentDocument.body && /Paragraphe 40/.test(f.contentDocument.body.textContent) && f.getBoundingClientRect().height > 900
 			}, null, { timeout: 4000 })
 			const h1 = await page.$eval('.wm-body-frame', (f) => f.getBoundingClientRect().height)
 			// and taller still once it has come
@@ -6228,7 +6228,47 @@ async function main() {
 		} finally {
 			release()
 			await page.unroute(/\/api\/accounts\/\d+\/attachment\?/, slow)
+			// (taken away: the largest message of the inbox would change the sort by size)
+			await fake('/_test/remove', { id: report.id })
 		}
+	})
+
+	await step('folder pane: the folders right under the views; a folder folded and unfolded, then all of them (kept)', async () => {
+		await page.click('.wm-folder >> nth=0')
+		// no empty space between the views (« Aujourd'hui »…) and the folders
+		// (each block of the pane right after the one before: no stretched block in between)
+		const gaps = await page.evaluate(() => {
+			const out = []
+			for (let el = document.querySelector('.wm-today-nav'); el && el.nextElementSibling; el = el.nextElementSibling) {
+				out.push(Math.round(el.nextElementSibling.getBoundingClientRect().top - el.getBoundingClientRect().bottom))
+				if (el.nextElementSibling.classList.contains('wm-folder-tree')) break
+			}
+			return out
+		})
+		assert.ok(gaps.length && gaps.every((g) => g < 30), 'gaps: ' + gaps.join(', '))
+		const inbox = '.wm-folder-tree .wm-folder[data-folder-id="F-INBOX"]'
+		const clients = '.wm-folder-tree .wm-folder[data-folder-id="F-CLIENTS"]'
+		await page.waitForSelector(clients)
+		// a folder without sub-folders has no arrow
+		assert.ok(!(await page.$('.wm-folder-tree .wm-folder[data-folder-id="F-FACTURES"] .wm-folder-toggle')), 'no arrow on Factures')
+		await page.click(inbox + ' .wm-folder-toggle')
+		await page.waitForSelector(clients, { state: 'detached' })
+		assert.strictEqual(await page.getAttribute(inbox + ' .wm-folder-toggle', 'aria-expanded'), 'false')
+		// (the arrow only folds: the folder shown stays the same)
+		await page.waitForSelector(inbox + '.active')
+		await shot('136-folders-folded')
+		// kept after a reload
+		await page.reload()
+		await page.waitForSelector(inbox)
+		assert.ok(!(await page.$(clients)), 'still folded')
+		await page.click(inbox + ' .wm-folder-toggle')
+		await page.waitForSelector(clients)
+		// all at once
+		await page.click('.wm-folders-fold-all:has-text("Tout replier")')
+		await page.waitForSelector(clients, { state: 'detached' })
+		await page.click('.wm-folders-fold-all:has-text("Tout déplier")')
+		await page.waitForSelector(clients)
+		await page.waitForSelector('.wm-folders-fold-all:has-text("Tout replier")')
 	})
 
 	await step('sort: « Trier par » subject, size, then back to the date (kept after a reload)', async () => {

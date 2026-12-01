@@ -32,7 +32,9 @@
 .wm-compose-btn { width: 100%; margin: 0; }
 .wm-account-select { width: 100%; margin: 0; }
 .wm-account-name { padding: 4px 12px; color: var(--color-text-maxcontrast); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wm-folders { list-style: none; margin: 0; padding: 0; flex: 1; }
+.wm-folders { list-style: none; margin: 0; padding: 0; flex: 0 0 auto; }
+/* the folder tree right under the views (the space left goes below it, not above) */
+.wm-folders.wm-folder-tree { flex: 1 0 auto; }
 /* « Favoris »: pinned folders above the tree */
 .wm-folders.wm-favorites { flex: 0 0 auto; }
 .wm-favorites .wm-folder-icon { color: var(--color-warning, #c28900); }
@@ -1433,3 +1435,19 @@ button.wm-delete-action:not(.wm-menu-item):not(.wm-folder-menu-item) { border: 1
 /* « Une tâche de projet » (Gestion de projets) */
 .wm-project-dialog .wm-project-files { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
 .wm-project-dialog .wm-project-files input { margin: 0; }
+
+/* folders folded / unfolded */
+.wm-folder-toggle {
+	flex: 0 0 18px; width: 18px; height: 18px; min-height: 0 !important; margin: 0 -4px 0 -6px !important; padding: 0 !important;
+	border: 0 !important; background: none !important; font-size: 11px; line-height: 18px; color: var(--color-text-maxcontrast); cursor: pointer;
+}
+.wm-folder-toggle:hover { color: var(--color-main-text); }
+.wm-folder-toggle-spacer { flex: 0 0 18px; margin: 0 -4px 0 -6px; }
+.wm-folders-head { display: flex; align-items: center; gap: 4px; }
+.wm-folders-head span { flex: 1; }
+.wm-folders-head button {
+	min-height: 0 !important; height: 24px; margin: 0 !important; padding: 0 6px !important; font-size: 12px; font-weight: normal; text-transform: none;
+	border: 0 !important; background: none !important; color: var(--color-text-maxcontrast); cursor: pointer;
+}
+.wm-folders-head button:hover { color: var(--color-main-text); background: var(--color-background-hover) !important; }
+.wm-folder .wm-badge.wm-folded-unread { opacity: .7; }

@@ -2137,5 +2137,12 @@
 	"Priorité": "Priority",
 	"Joindre les pièces jointes ({count}) : enregistrées dans le dossier partagé du projet": "Attach the attachments ({count}): saved in the shared folder of the project",
 	"La tâche reprend l'expéditeur, la date, le texte du message et un lien pour le rouvrir ici.": "The task contains the sender, the date, the text of the message and a link to open it here again.",
-	"Modification refusée : %s": "Change refused: %s"
+	"Modification refusée : %s": "Change refused: %s",
+	"Déplier tous les dossiers": "Expand all folders",
+	"Replier tous les dossiers": "Collapse all folders",
+	"Tout déplier": "Expand all",
+	"Tout replier": "Collapse all",
+	"Déplier « {name} »": "Expand “{name}”",
+	"Replier « {name} »": "Collapse “{name}”",
+	"{count} non lus dans les sous-dossiers": "{count} unread in subfolders"
 }

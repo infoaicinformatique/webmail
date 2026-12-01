@@ -1252,11 +1252,28 @@
 			navEl.appendChild(h('div', { class: 'wm-nav-section' }, _('Recherches')))
 			navEl.appendChild(sUl)
 		}
-		if (favs.length || state.savedSearches.length) navEl.appendChild(h('div', { class: 'wm-nav-section' }, _('Dossiers')))
-
-		const ul = h('ul', { class: 'wm-folders' })
+		const ul = h('ul', { class: 'wm-folders wm-folder-tree' })
 		const byParent = {}
 		state.folders.forEach((f) => { (byParent[f.parentId || ''] = byParent[f.parentId || ''] || []).push(f) })
+		// folders with sub-folders: each folded or not (kept per account), or all at once
+		const parents = state.folders.filter((f) => (byParent[f.id] || []).length)
+		const folded = foldedFolders()
+		if (parents.length) {
+			const allFolded = parents.every((f) => folded.has(f.id))
+			navEl.appendChild(h('div', { class: 'wm-nav-section wm-folders-head' },
+				h('span', {}, _('Dossiers')),
+				h('button', {
+					type: 'button',
+					class: 'wm-folders-fold-all',
+					title: allFolded ? _('Déplier tous les dossiers') : _('Replier tous les dossiers'),
+					'aria-label': allFolded ? _('Déplier tous les dossiers') : _('Replier tous les dossiers'),
+					onclick: () => { saveFoldedFolders(allFolded ? new Set() : new Set(parents.map((f) => f.id))); renderNav() },
+				}, allFolded ? '⊞ ' + _('Tout déplier') : '⊟ ' + _('Tout replier'))))
+		} else if (favs.length || state.savedSearches.length) {
+			navEl.appendChild(h('div', { class: 'wm-nav-section' }, _('Dossiers')))
+		}
+		// the unread messages of a folded folder's sub-folders, shown on it
+		const unreadBelow = (f) => (byParent[f.id] || []).reduce((n, c) => n + (c.role === 'sentitems' || c.role === 'deleteditems' ? 0 : (c.unread || 0)) + unreadBelow(c), 0)
 		const top = (byParent[''] || []).slice().sort((a, b) => {
 			const ra = a.role ? ROLE_ORDER.indexOf(a.role) : 99
 			const rb = b.role ? ROLE_ORDER.indexOf(b.role) : 99
@@ -1265,6 +1282,9 @@
 
 		const addFolder = (f, depth) => {
 			const active = f.id === state.folderId || f.role === state.folderId
+			const hasChildren = (byParent[f.id] || []).length > 0
+			const isFolded = hasChildren && folded.has(f.id)
+			const below = isFolded ? unreadBelow(f) : 0
 			const link = h('a', {
 					href: '#',
 					class: 'wm-folder' + (active ? ' active' : '') + (f.unread ? ' has-unread' : ''),
@@ -1274,10 +1294,26 @@
 					oncontextmenu: (e) => { e.preventDefault(); openFolderMenu({ x: e.clientX, y: e.clientY }, f) },
 					dataset: { folderId: f.id },
 				},
+				hasChildren ? h('button', {
+					type: 'button',
+					class: 'wm-folder-toggle',
+					title: isFolded ? _('Déplier « {name} »', { name: f.name }) : _('Replier « {name} »', { name: f.name }),
+					'aria-label': isFolded ? _('Déplier « {name} »', { name: f.name }) : _('Replier « {name} »', { name: f.name }),
+					'aria-expanded': isFolded ? 'false' : 'true',
+					onclick: (e) => {
+						e.preventDefault()
+						e.stopPropagation()
+						const set = foldedFolders()
+						if (set.has(f.id)) set.delete(f.id); else set.add(f.id)
+						saveFoldedFolders(set)
+						renderNav()
+					},
+				}, isFolded ? '▸' : '▾') : (parents.length ? h('span', { class: 'wm-folder-toggle-spacer', 'aria-hidden': 'true' }) : null),
 				h('span', { class: 'wm-folder-icon', 'aria-hidden': 'true' }, ROLE_ICON[f.role] || '📁'),
 				h('span', { class: 'wm-folder-name' }, f.name),
 				(state.cleanup || {})[f.id] ? h('span', { class: 'wm-cleanup-mark', title: _('Nettoyage automatique : après {count} jours', { count: state.cleanup[f.id] }) }, '🧹') : null,
-				f.unread && f.role !== 'sentitems' && f.role !== 'deleteditems' ? h('span', { class: 'wm-badge' }, String(f.unread)) : null)
+				f.unread && f.role !== 'sentitems' && f.role !== 'deleteditems' ? h('span', { class: 'wm-badge' }, String(f.unread)) : null,
+				below ? h('span', { class: 'wm-badge wm-folded-unread', title: _('{count} non lus dans les sous-dossiers', { count: below }) }, '+' + below) : null)
 			folderDropTarget(link, f)
 			ul.appendChild(h('li', { class: 'wm-folder-row' }, link,
 				h('button', {
@@ -1288,6 +1324,7 @@
 					'aria-haspopup': 'menu',
 					onclick: (e) => { e.stopPropagation(); openFolderMenu(e.currentTarget, f) },
 				}, '⋯')))
+			if (isFolded) return
 			const children = (byParent[f.id] || []).slice().sort((a, b) => a.name.localeCompare(b.name, locale()))
 			children.forEach((c) => addFolder(c, depth + 1))
 		}
@@ -1298,6 +1335,14 @@
 		const usage = usageGauge()
 		if (usage) navEl.appendChild(usage)
 		navEl.appendChild(navFooter())
+	}
+
+	/** The folders folded in the pane (their ids), kept per account. */
+	function foldedFolders() {
+		try { return new Set(JSON.parse(localStorage.getItem('webmail.folded.' + state.accountId) || '[]')) } catch (e) { return new Set() }
+	}
+	function saveFoldedFolders(set) {
+		try { localStorage.setItem('webmail.folded.' + state.accountId, JSON.stringify([...set])) } catch (e) { /* not kept */ }
 	}
 
 	/** A shared mailbox in the folder pane: its name, its folders (inbox first). */
