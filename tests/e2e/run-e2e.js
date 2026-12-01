@@ -6234,8 +6234,16 @@ async function main() {
 	await step('folder pane: the folders right under the views; a folder folded and unfolded, then all of them (kept)', async () => {
 		await page.click('.wm-folder >> nth=0')
 		// no empty space between the views (« Aujourd'hui »…) and the folders
-		const gap = await page.evaluate(() => document.querySelector('.wm-folder-tree').getBoundingClientRect().top - document.querySelector('.wm-today-nav').getBoundingClientRect().bottom)
-		assert.ok(gap < 60, 'gap: ' + gap)
+		// (each block of the pane right after the one before: no stretched block in between)
+		const gaps = await page.evaluate(() => {
+			const out = []
+			for (let el = document.querySelector('.wm-today-nav'); el && el.nextElementSibling; el = el.nextElementSibling) {
+				out.push(Math.round(el.nextElementSibling.getBoundingClientRect().top - el.getBoundingClientRect().bottom))
+				if (el.nextElementSibling.classList.contains('wm-folder-tree')) break
+			}
+			return out
+		})
+		assert.ok(gaps.length && gaps.every((g) => g < 30), 'gaps: ' + gaps.join(', '))
 		const inbox = '.wm-folder-tree .wm-folder[data-folder-id="F-INBOX"]'
 		const clients = '.wm-folder-tree .wm-folder[data-folder-id="F-CLIENTS"]'
 		await page.waitForSelector(clients)
