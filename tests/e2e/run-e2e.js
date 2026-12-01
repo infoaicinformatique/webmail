@@ -6204,7 +6204,7 @@ async function main() {
 		// (300 × 200)
 		const PNG = 'iVBORw0KGgoAAAANSUhEUgAAASwAAADICAIAAADdvUsCAAABsUlEQVR42u3TQQ0AAAjEsFOHMDQhEBk8aFIFS5bqAQ5FAjAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQMCGYEDAhmBAwIZgQTKgCmBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAiYEEwImBBMCJgQTAgmVAFMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBEwIJgRMCCYETAgmBBMCJgQTAiaEnxZY0frWkzvtNQAAAABJRU5ErkJggg=='
 		const text = Array.from({ length: 40 }, (_, i) => '<p>Paragraphe ' + (i + 1) + ' du rapport mensuel, assez long pour dépasser la hauteur de départ du cadre.</p>').join('')
-		await fake('/_test/deliver', { subject: 'Rapport avec photo lente', sender: ['Agence Photo', 'photo@agence-test.example'], isRead: true,
+		const report = await fake('/_test/deliver', { subject: 'Rapport avec photo lente', sender: ['Agence Photo', 'photo@agence-test.example'], isRead: true,
 			body: text + '<p><img src="cid:photo@agence" alt="photo"></p>',
 			attachments: [{ name: 'photo.png', type: 'image/png', base64: PNG, cid: 'photo@agence' }] })
 		// the picture of the message takes its time (a slow server)
@@ -6228,6 +6228,8 @@ async function main() {
 		} finally {
 			release()
 			await page.unroute(/\/api\/accounts\/\d+\/attachment\?/, slow)
+			// (taken away: the largest message of the inbox would change the sort by size)
+			await fake('/_test/remove', { id: report.id })
 		}
 	})
 
