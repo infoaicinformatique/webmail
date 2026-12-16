@@ -2144,5 +2144,17 @@
 	"Tout replier": "Collapse all",
 	"Déplier « {name} »": "Expand “{name}”",
 	"Replier « {name} »": "Collapse “{name}”",
-	"{count} non lus dans les sous-dossiers": "{count} unread in subfolders"
+	"{count} non lus dans les sous-dossiers": "{count} unread in subfolders",
+	"Message transféré, avec ses pièces jointes (ajouté sous votre texte à l'envoi)": "Forwarded message, with its attachments (added under your text when sent)",
+	"Historique de la conversation (cité sous votre réponse à l'envoi)": "Conversation history (quoted under your reply when sent)",
+	"Envoyé :": "Sent:",
+	"À :": "To:",
+	"Cc :": "Cc:",
+	"Objet :": "Subject:",
+	"Réduire": "Minimize",
+	"Agrandir": "Restore",
+	"Remettre dans le volet": "Put back in the pane",
+	"Écrire dans une fenêtre séparée, pour consulter ou chercher d'autres messages en même temps": "Write in a separate window, to read or search other messages at the same time",
+	"Écrire dans une fenêtre séparée": "Write in a separate window",
+	"Fenêtre séparée": "Separate window"
 }

@@ -6767,6 +6767,83 @@
 		}
 	}
 
+	/**
+	 * Under the text of an answer or a forward: the message answered, with what it quotes
+	 * (Exchange adds it under the text when the message goes).
+	 */
+	function composeHistory(original, mode) {
+		const people = (list) => (list || []).map(personLabel).join(', ')
+		const line = (label, value) => value ? h('div', {}, h('strong', {}, label + ' '), value) : null
+		const frameSlot = h('div', { class: 'wm-history-body' })
+		const box = h('details', { class: 'wm-compose-history', open: true },
+			h('summary', {}, mode === 'forward'
+				? _('Message transféré, avec ses pièces jointes (ajouté sous votre texte à l\'envoi)')
+				: _('Historique de la conversation (cité sous votre réponse à l\'envoi)')),
+			h('div', { class: 'wm-history-head' },
+				line(_('De :'), original.from ? personLabel(original.from) : ''),
+				line(_('Envoyé :'), original.date ? formatDate(original.date, true) : ''),
+				line(_('À :'), people(original.to)),
+				line(_('Cc :'), people(original.cc)),
+				line(_('Objet :'), original.subject || '')),
+			frameSlot)
+		const show = (html) => { clear(frameSlot); frameSlot.appendChild(bodyFrame(html || '')) }
+		if (original.body !== undefined) show(original.body)
+		else {
+			// (a message of the list: its text read first)
+			frameSlot.appendChild(h('div', { class: 'wm-loading' }, _('Chargement…')))
+			api('/accounts/' + state.accountId + '/message', { query: { itemId: original.id } })
+				.then((full) => show(full.body), () => show(''))
+		}
+		return box
+	}
+
+	/**
+	 * A message being written, moved into a window of its own over the app (moved by its title bar,
+	 * folded to its bar, put back in the pane). The form itself is moved: nothing written is lost.
+	 */
+	function floatCompose(form, title, onDock, onClose) {
+		const body = h('div', { class: 'wm-float-body' })
+		const foldBtn = h('button', { type: 'button', class: 'wm-float-fold', title: _('Réduire'), 'aria-label': _('Réduire') }, '▁')
+		const dockBtn = h('button', { type: 'button', class: 'wm-float-dock', title: _('Remettre dans le volet'), 'aria-label': _('Remettre dans le volet') }, '⇲')
+		const bar = h('div', { class: 'wm-float-bar' }, h('span', { class: 'wm-float-title' }, '✉ ' + title), foldBtn, dockBtn)
+		const win = h('div', { class: 'wm-compose-float', role: 'dialog', 'aria-label': title }, bar, body)
+		body.appendChild(form)
+		root.appendChild(win)
+		const api2 = {
+			dock: () => { win.remove(); onDock() },
+			close: () => { win.remove(); onClose() },
+			hide: () => { win.hidden = true },
+			show: () => { win.hidden = false; if (!body.contains(form)) body.appendChild(form) },
+		}
+		dockBtn.addEventListener('click', api2.dock)
+		foldBtn.addEventListener('click', () => {
+			const folded = win.classList.toggle('folded')
+			foldBtn.textContent = folded ? '▢' : '▁'
+			foldBtn.title = folded ? _('Agrandir') : _('Réduire')
+			foldBtn.setAttribute('aria-label', foldBtn.title)
+		})
+		// moved by its title bar (kept inside the window of the browser)
+		bar.addEventListener('pointerdown', (e) => {
+			if (e.target.closest('button')) return
+			e.preventDefault()
+			const r = win.getBoundingClientRect()
+			const dx = e.clientX - r.left
+			const dy = e.clientY - r.top
+			const move = (ev) => {
+				const x = Math.min(Math.max(0, ev.clientX - dx), window.innerWidth - 80)
+				const y = Math.min(Math.max(0, ev.clientY - dy), window.innerHeight - 40)
+				win.style.left = x + 'px'
+				win.style.top = y + 'px'
+				win.style.right = 'auto'
+				win.style.bottom = 'auto'
+			}
+			const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up) }
+			document.addEventListener('pointermove', move)
+			document.addEventListener('pointerup', up)
+		})
+		return api2
+	}
+
 	function openCompose(mode, original, prefill) {
 		if (!state.accountId) { openAccountSettings(); return }
 		if (state.module !== 'mail') {
@@ -7285,6 +7362,8 @@
 			closed = true
 			clearTimeout(draftTimer)
 			if (folderRole() === 'drafts') loadMessages(true)
+			// in its own window: only the window goes, the message read meanwhile stays
+			if (floating) { floating.close(); return }
 			// while the draft was being saved, another message or a new one was opened: leave it
 			if (!form.isConnected) return
 			if (state.current && !isDraft) renderMessage(); else renderEmptyDetail()
@@ -7385,6 +7464,33 @@
 			? h('button', { type: 'button', class: 'wm-send-archive', title: _('Envoyer, puis ranger le message d\'origine dans les archives'), onclick: () => { archiveAfter = true; form.requestSubmit() } }, '🗄 ' + _('Envoyer et archiver'))
 			: null
 		sendBtn.addEventListener('click', () => { archiveAfter = false })
+		// « Fenêtre séparée »: the message being written in a window of its own, over the app,
+		// to read or search other messages meanwhile; back in the pane at any time
+		let floating = null
+		const floatBtn = h('button', {
+			type: 'button',
+			class: 'wm-compose-float-btn',
+			title: _('Écrire dans une fenêtre séparée, pour consulter ou chercher d\'autres messages en même temps'),
+			'aria-label': _('Écrire dans une fenêtre séparée'),
+			onclick: () => {
+				if (floating) { floating.dock(); return }
+				floating = floatCompose(form, titles[mode], () => {
+					// back in the pane
+					floating = null
+					floatBtn.textContent = '⧉ ' + _('Fenêtre séparée')
+					floatBtn.title = _('Écrire dans une fenêtre séparée, pour consulter ou chercher d\'autres messages en même temps')
+					clear(detailEl)
+					detailEl.appendChild(form)
+					setView('detail')
+				}, () => { floating = null })
+				floatBtn.textContent = '⇲'
+				floatBtn.title = _('Remettre dans le volet')
+				// the pane shows the message answered again (or nothing), the list stays usable
+				if (state.current && !isDraft) renderMessage(); else renderEmptyDetail()
+				setView(state.current && !isDraft ? 'detail' : 'list')
+				body.focus()
+			},
+		}, '⧉ ' + _('Fenêtre séparée'))
 		const form = h('form', {
 			class: 'wm-compose',
 			onsubmit: async (e) => {
@@ -7422,14 +7528,14 @@
 				const delay = later.checked ? 0 : undoDelay()
 				if (delay) {
 					closed = true
-					form.remove()
-					if (state.current && !isDraft) renderMessage(); else renderEmptyDetail()
+					const wasFloating = !!floating
+					if (floating) floating.hide(); else form.remove()
+					if (!wasFloating) { if (state.current && !isDraft) renderMessage(); else renderEmptyDetail() }
 					if (!await undoCountdown(delay)) {
 						// back to the message, as it was
 						closed = false
-						clear(detailEl)
-						detailEl.appendChild(form)
-						setView('detail')
+						if (floating) floating.show()
+						else { clear(detailEl); detailEl.appendChild(form); setView('detail') }
 						body.focus()
 						toast(_('Envoi annulé : le message est de nouveau ouvert'))
 						return
@@ -7459,7 +7565,8 @@
 						: (archived ? _('Message envoyé, et celui d\'origine archivé') : _('Message envoyé')))
 					if (isDraft) { state.selectedId = null; removeFromList([draftId]) }
 					// meanwhile another message may have been opened or started: leave it
-					if (form.isConnected) { if (state.current && !isDraft) renderMessage(); else renderEmptyDetail() }
+					if (floating) floating.close()
+					else if (form.isConnected) { if (state.current && !isDraft) renderMessage(); else renderEmptyDetail() }
 					if (folderRole() === 'sentitems') setTimeout(() => loadMessages(true), 1500)
 				} catch (err) {
 					closed = false
@@ -7467,7 +7574,8 @@
 					sendBtn.disabled = false
 					sendBtn.textContent = _('Envoyer')
 					// put away during the undo delay: back on screen, nothing is lost
-					if (!form.isConnected) { clear(detailEl); detailEl.appendChild(form); setView('detail') }
+					if (floating) floating.show()
+					else if (!form.isConnected) { clear(detailEl); detailEl.appendChild(form); setView('detail') }
 				}
 			},
 		},
@@ -7475,7 +7583,8 @@
 			h('button', { type: 'button', class: 'wm-back wm-mobile-only', onclick: cancel, 'aria-label': _('Retour') }, '←'),
 			h('h2', {}, titles[mode]),
 			fromField,
-			draftStatus),
+			draftStatus,
+			floatBtn),
 		isResponse
 			? h('div', { class: 'wm-info' }, mode === 'reply'
 				? _('Réponse à : {names}', { names: personLabel((original.replyTo && original.replyTo[0]) || original.from) })
@@ -7486,9 +7595,7 @@
 		autoBccNote,
 		h('label', { class: 'wm-field' }, h('span', {}, _('Objet')), subject),
 		h('div', { class: 'wm-editor-wrap' }, editorBar, body),
-		original && !isDraft ? h('div', { class: 'wm-info wm-muted' }, mode === 'forward'
-			? _('Le message d\'origine et ses pièces jointes seront ajoutés automatiquement sous votre texte.')
-			: _('Le message d\'origine sera cité automatiquement sous votre réponse.')) : null,
+		original && !isDraft ? composeHistory(original, mode) : null,
 		attachList,
 		sendOptions,
 		h('div', { class: 'wm-compose-actions' },

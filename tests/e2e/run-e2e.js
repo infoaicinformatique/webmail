@@ -6271,6 +6271,54 @@ async function main() {
 		await page.waitForSelector('.wm-folders-fold-all:has-text("Tout replier")')
 	})
 
+	await step('answering: the message answered under the text; written in a separate window while other messages are read', async () => {
+		await page.click('.wm-folder >> nth=0')
+		await page.click('.wm-message:has-text("Devis pour la maintenance annuelle")')
+		await page.click('.wm-reply-btn')
+		// the history under the text: its headers, and the message itself
+		const hist = '.wm-compose .wm-compose-history'
+		await page.waitForSelector(hist + '[open] summary:has-text("Historique de la conversation")')
+		assert.match(await page.textContent(hist + ' .wm-history-head'), /De :.*Jean Dupont.*Objet :.*Devis pour la maintenance annuelle/s)
+		await page.waitForFunction((sel) => {
+			const f = document.querySelector(sel + ' .wm-body-frame')
+			return f && f.contentDocument && f.contentDocument.body && f.contentDocument.body.textContent.trim().length > 20
+		}, hist)
+		await page.click('.wm-compose .wm-editor')
+		await page.keyboard.type('Réponse écrite dans une fenêtre à part.')
+		await shot('137-reply-history')
+		// in its own window: the pane shows messages again, the text is kept
+		await page.click('.wm-compose-float-btn')
+		await page.waitForSelector('.wm-compose-float .wm-compose')
+		assert.ok(!(await page.$('.wm-detail .wm-compose')), 'the pane is free')
+		await page.click('.wm-message:has-text("Réunion de lundi")')
+		await page.waitForSelector('.wm-detail h2:has-text("Réunion de lundi")')
+		assert.strictEqual(await page.textContent('.wm-compose-float .wm-editor'), 'Réponse écrite dans une fenêtre à part.')
+		// a search meanwhile
+		await page.fill('.wm-search', 'devis')
+		await page.press('.wm-search', 'Enter')
+		await page.waitForSelector('.wm-search-info')
+		await page.waitForSelector('.wm-compose-float .wm-compose')
+		await shot('138-compose-float')
+		// folded to its bar, then open again
+		await page.click('.wm-float-fold')
+		await page.waitForSelector('.wm-compose-float.folded .wm-editor', { state: 'hidden' })
+		await page.click('.wm-float-fold')
+		await page.waitForSelector('.wm-compose-float:not(.folded) .wm-editor')
+		// back in the pane, then out again, and sent from its window
+		await page.click('.wm-float-dock')
+		await page.waitForSelector('.wm-detail .wm-compose .wm-compose-history')
+		assert.ok(!(await page.$('.wm-compose-float')), 'window closed')
+		assert.strictEqual(await page.textContent('.wm-detail .wm-editor'), 'Réponse écrite dans une fenêtre à part.')
+		await page.click('.wm-compose-float-btn')
+		await page.waitForSelector('.wm-compose-float .wm-compose')
+		await page.click('.wm-compose-float button[type=submit]')
+		await page.waitForSelector('.wm-toast:has-text("Message envoyé")')
+		await page.waitForSelector('.wm-compose-float', { state: 'detached' })
+		// (the message read meanwhile is still shown)
+		assert.ok(await page.$('.wm-detail h2:has-text("Réunion de lundi")'), 'message read meanwhile kept')
+		await page.click('.wm-search-info a:has-text("effacer")')
+	})
+
 	await step('sort: « Trier par » subject, size, then back to the date (kept after a reload)', async () => {
 		const subjects = () => page.$$eval('.wm-messages .wm-message-subject', (els) => els.map((e) => e.textContent))
 		await page.click('.wm-folder >> nth=0')
