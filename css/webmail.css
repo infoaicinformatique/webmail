@@ -1451,3 +1451,41 @@ button.wm-delete-action:not(.wm-menu-item):not(.wm-folder-menu-item) { border: 1
 }
 .wm-folders-head button:hover { color: var(--color-main-text); background: var(--color-background-hover) !important; }
 .wm-folder .wm-badge.wm-folded-unread { opacity: .7; }
+
+/* answer / forward: the message answered under the text */
+.wm-compose-history { margin: 6px 0; border: 1px solid var(--color-border); border-radius: var(--border-radius-large, 10px); padding: 6px 10px; }
+.wm-compose-history > summary { cursor: pointer; color: var(--color-text-maxcontrast); font-size: 13px; }
+.wm-history-head { font-size: 13px; padding: 6px 0; border-bottom: 1px solid var(--color-border); margin-bottom: 4px; }
+.wm-history-head div { overflow-wrap: anywhere; }
+
+/* a message being written in a window of its own (over the app, below the dialogs) */
+.wm-compose-float {
+	position: fixed; right: 24px; bottom: 24px; z-index: 8000;
+	width: min(760px, calc(100vw - 32px)); height: min(80vh, 780px);
+	display: flex; flex-direction: column;
+	background: var(--color-main-background); color: var(--color-main-text);
+	border: 1px solid var(--color-border); border-radius: var(--border-radius-large, 10px);
+	box-shadow: 0 6px 28px rgba(0, 0, 0, .28); overflow: hidden;
+	resize: both; min-width: 360px; min-height: 120px;
+}
+.wm-compose-float[hidden] { display: none; }
+.wm-compose-float.folded { height: auto !important; min-height: 0; resize: none; }
+.wm-compose-float.folded .wm-float-body { display: none; }
+.wm-float-bar {
+	display: flex; align-items: center; gap: 4px; padding: 4px 6px 4px 12px; cursor: move; user-select: none;
+	background: var(--color-primary-element); color: var(--color-primary-element-text, #fff);
+}
+.wm-float-title { flex: 1; font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wm-float-bar button {
+	min-height: 0 !important; height: 28px; width: 32px; margin: 0 !important; padding: 0 !important;
+	border: 0 !important; background: transparent !important; color: inherit !important; cursor: pointer;
+}
+.wm-float-bar button:hover { background: rgba(255, 255, 255, .2) !important; }
+.wm-float-body { flex: 1; overflow: auto; padding: 0 12px 12px; }
+.wm-float-body .wm-compose { max-width: none; }
+.wm-compose-float-btn { margin: 0 0 0 auto !important; min-height: 0 !important; padding: 2px 10px !important; }
+/* a phone: the window takes the whole screen */
+@media (max-width: 700px) {
+	.wm-compose-float { inset: 0; width: auto; height: auto; border-radius: 0; resize: none; min-width: 0; }
+}
+.wm-float-body .wm-compose-float-btn { display: none; }
