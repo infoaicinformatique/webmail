@@ -1459,7 +1459,7 @@ button.wm-delete-action:not(.wm-menu-item):not(.wm-folder-menu-item) { border: 1
 .wm-history-head div { overflow-wrap: anywhere; }
 
 /* a message being written in a window of its own (over the app, below the dialogs) */
-.wm-compose-float {
+.wm-float {
 	position: fixed; right: 24px; bottom: 24px; z-index: 8000;
 	width: min(760px, calc(100vw - 32px)); height: min(80vh, 780px);
 	display: flex; flex-direction: column;
@@ -1468,9 +1468,9 @@ button.wm-delete-action:not(.wm-menu-item):not(.wm-folder-menu-item) { border: 1
 	box-shadow: 0 6px 28px rgba(0, 0, 0, .28); overflow: hidden;
 	resize: both; min-width: 360px; min-height: 120px;
 }
-.wm-compose-float[hidden] { display: none; }
-.wm-compose-float.folded { height: auto !important; min-height: 0; resize: none; }
-.wm-compose-float.folded .wm-float-body { display: none; }
+.wm-float[hidden] { display: none; }
+.wm-float.folded { height: auto !important; min-height: 0; resize: none; }
+.wm-float.folded .wm-float-body { display: none; }
 .wm-float-bar {
 	display: flex; align-items: center; gap: 4px; padding: 4px 6px 4px 12px; cursor: move; user-select: none;
 	background: var(--color-primary-element); color: var(--color-primary-element-text, #fff);
@@ -1486,11 +1486,18 @@ button.wm-delete-action:not(.wm-menu-item):not(.wm-folder-menu-item) { border: 1
 .wm-compose-float-btn { margin: 0 0 0 auto !important; min-height: 0 !important; padding: 2px 10px !important; }
 /* a phone: the window takes the whole screen */
 @media (max-width: 700px) {
-	.wm-compose-float { inset: 0; width: auto; height: auto; border-radius: 0; resize: none; min-width: 0; }
+	.wm-float { inset: 0; width: auto; height: auto; border-radius: 0; resize: none; min-width: 0; }
 }
 .wm-float-body .wm-compose-float-btn { display: none; }
 /* while the window is moved: nothing under the pointer catches it, no transition */
 .wm-float-bar { touch-action: none; }
-.wm-compose-float.wm-float-moving { will-change: transform; transition: none; }
-.wm-compose-float.wm-float-moving iframe, .wm-compose-float.wm-float-moving .wm-float-body { pointer-events: none; }
+.wm-float.wm-float-moving { will-change: transform; transition: none; }
+.wm-float.wm-float-moving iframe, .wm-float.wm-float-moving .wm-float-body { pointer-events: none; }
 body:has(.wm-float-moving) iframe { pointer-events: none; }
+/* a message read in a window of its own */
+.wm-read-float { width: min(720px, calc(100vw - 32px)); }
+.wm-read-window { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; }
+.wm-read-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.wm-read-actions button { margin: 0; }
+.wm-read-window .wm-message-header h2 { font-size: 18px; margin: 4px 0; }
+.wm-read-attachments { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }

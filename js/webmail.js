@@ -4569,6 +4569,7 @@
 				h('button', { class: 'wm-reply-all-btn', onclick: () => openCompose('replyAll', m) }, '↩↩ ' + _('Répondre à tous')),
 				h('button', { class: 'wm-forward-btn', onclick: () => openCompose('forward', m) }, '↪ ' + _('Transférer'))),
 			h('button', { class: 'wm-print-btn', onclick: () => printMessage(m) }, '🖨 ' + _('Imprimer')),
+			h('button', { class: 'wm-window-btn', title: _('Ouvrir dans une fenêtre séparée (pour l\'avoir sous les yeux en lisant ou en écrivant d\'autres messages)'), onclick: () => openMessageWindow(m) }, '⧉ ' + _('Fenêtre')),
 			h('button', { class: 'wm-more-btn', title: _('Plus d\'actions : créer une note, une tâche, un événement, une règle ; envoyer, enregistrer…'), 'aria-haspopup': 'menu', onclick: (e) => messageMoreMenu(e.currentTarget, m, role) }, '⋯ ' + _('Plus')),
 			h('div', { class: 'wm-tb-break', 'aria-hidden': 'true' }),
 			group(_('Ranger'),
@@ -6802,20 +6803,48 @@
 	 * folded to its bar, put back in the pane). The form itself is moved: nothing written is lost.
 	 */
 	function floatCompose(form, title, onDock, onClose) {
+		return floatWindow({ content: form, title: '✉ ' + title, className: 'wm-compose-float', onDock, onClose })
+	}
+
+	/** windows over the app: the one last used on top, each new one a little offset */
+	let floatZ = 8000
+	/**
+	 * A window over the app (a message being written, or one read): moved by its title bar, folded
+	 * to it, put back in the pane (onDock) or closed (✕, when onDock is not given).
+	 */
+	function floatWindow({ content, title, className, onDock, onClose }) {
 		const body = h('div', { class: 'wm-float-body' })
 		const foldBtn = h('button', { type: 'button', class: 'wm-float-fold', title: _('Réduire'), 'aria-label': _('Réduire') }, '▁')
-		const dockBtn = h('button', { type: 'button', class: 'wm-float-dock', title: _('Remettre dans le volet'), 'aria-label': _('Remettre dans le volet') }, '⇲')
-		const bar = h('div', { class: 'wm-float-bar' }, h('span', { class: 'wm-float-title' }, '✉ ' + title), foldBtn, dockBtn)
-		const win = h('div', { class: 'wm-compose-float', role: 'dialog', 'aria-label': title }, bar, body)
-		body.appendChild(form)
+		const dockBtn = onDock
+			? h('button', { type: 'button', class: 'wm-float-dock', title: _('Remettre dans le volet'), 'aria-label': _('Remettre dans le volet') }, '⇲')
+			: h('button', { type: 'button', class: 'wm-float-close', title: _('Fermer'), 'aria-label': _('Fermer') }, '✕')
+		const bar = h('div', { class: 'wm-float-bar' }, h('span', { class: 'wm-float-title' }, title), foldBtn, dockBtn)
+		const win = h('div', { class: 'wm-float ' + className, role: 'dialog', 'aria-label': title }, bar, body)
+		const last = [...root.querySelectorAll('.wm-float')].filter((w) => !w.hidden).pop()
+		win.style.zIndex = String(++floatZ)
+		win.addEventListener('pointerdown', () => { win.style.zIndex = String(++floatZ) }, true)
+		body.appendChild(content)
 		root.appendChild(win)
+		// in cascade: under the title bar of the last one (which stays in view), a little to its left
+		if (last && window.innerWidth > 700) {
+			const r = last.getBoundingClientRect()
+			const w = win.getBoundingClientRect()
+			const top = Math.min(r.top + 40, window.innerHeight - 160)
+			win.style.top = top + 'px'
+			win.style.left = Math.max(8, r.left - 40) + 'px'
+			win.style.right = 'auto'
+			win.style.bottom = 'auto'
+			win.style.height = Math.min(w.height, window.innerHeight - top - 8) + 'px'
+		}
+		const form = content
 		const api2 = {
+			win,
 			dock: () => { win.remove(); onDock() },
-			close: () => { win.remove(); onClose() },
+			close: () => { win.remove(); if (onClose) onClose() },
 			hide: () => { win.hidden = true },
 			show: () => { win.hidden = false; if (!body.contains(form)) body.appendChild(form) },
 		}
-		dockBtn.addEventListener('click', api2.dock)
+		dockBtn.addEventListener('click', onDock ? api2.dock : api2.close)
 		foldBtn.addEventListener('click', () => {
 			const folded = win.classList.toggle('folded')
 			foldBtn.textContent = folded ? '▢' : '▁'
@@ -6866,6 +6895,37 @@
 			bar.addEventListener('pointercancel', up)
 		})
 		return api2
+	}
+
+	/**
+	 * A message read in a window of its own (several at once): its headers, its attachments, its text,
+	 * and the buttons to answer. The list and the pane stay free.
+	 */
+	function openMessageWindow(m) {
+		const accountId = state.accountId
+		const people = (list) => (list || []).map(personLabel).join(', ')
+		const line = (label, value) => value ? h('div', { class: 'wm-header-line' }, h('span', { class: 'wm-header-label' }, label), value) : null
+		const files = (m.attachments || []).filter((a) => !a.isInline)
+		const content = h('div', { class: 'wm-read-window', dataset: { id: m.id } },
+			h('div', { class: 'wm-read-actions' },
+				h('button', { type: 'button', class: 'primary wm-small', onclick: () => openCompose('reply', m) }, '↩ ' + _('Répondre')),
+				h('button', { type: 'button', class: 'wm-small', onclick: () => openCompose('replyAll', m) }, '↩↩ ' + _('Répondre à tous')),
+				h('button', { type: 'button', class: 'wm-small', onclick: () => openCompose('forward', m) }, '↪ ' + _('Transférer')),
+				h('button', { type: 'button', class: 'wm-small', onclick: () => printMessage(m) }, '🖨 ' + _('Imprimer'))),
+			h('header', { class: 'wm-message-header' },
+				h('h2', { class: 'wm-subject' }, m.subject || _('(sans objet)')),
+				line(_('De'), personLabel(m.from)),
+				line(_('À'), people(m.to)),
+				line('Cc', people(m.cc)),
+				h('div', { class: 'wm-header-line wm-muted' }, formatDate(m.date, true))),
+			files.length ? h('ul', { class: 'wm-read-attachments' }, files.map((a) => h('li', {},
+				a.isItem ? '✉ ' + a.name : h('a', {
+					href: OC.generateUrl(BASE + '/accounts/' + accountId + '/attachment') + '?attachmentId=' + encodeURIComponent(a.id),
+					download: a.name,
+				}, '📎 ' + a.name),
+				a.size ? h('span', { class: 'wm-muted' }, ' (' + formatSize(a.size) + ')') : null))) : null,
+			bodyFrame(m.body || ''))
+		floatWindow({ content, title: '📨 ' + (m.subject || _('(sans objet)')), className: 'wm-read-float' })
 	}
 
 	function openCompose(mode, original, prefill) {
