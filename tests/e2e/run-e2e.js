@@ -6424,6 +6424,41 @@ async function main() {
 		await page.click('.wm-tab[data-module="mail"]')
 	})
 
+	await step('templates and quick replies: {prénom}, {nom}, {objet}, {date du message}… filled in for the person answered', async () => {
+		const call = (url, body) => page.evaluate(async ({ url, body }) => (await fetch(OC.generateUrl('/apps/webmail/api' + url), {
+			method: 'POST', headers: { requesttoken: OC.requestToken, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+		})).json(), { url, body })
+		const saved = await call('/templates', { name: 'Accusé avec champs', html: '<p>Bonjour {prénom} {nom},</p><p>Suite à votre message du {date du message} au sujet de « {objet} », je reviens vers vous. {inconnu}</p>' })
+		const tpl = (saved.templates || []).find((t) => t.name === 'Accusé avec champs')
+		assert.ok(tpl, JSON.stringify(saved).slice(0, 300))
+		await page.click('.wm-folder >> nth=0')
+		await page.click('.wm-message:has-text("Devis pour la maintenance annuelle")')
+		await page.click('.wm-reply-btn')
+		await page.waitForSelector('.wm-compose .wm-editor')
+		await page.click('.wm-editor-bar button[title="Modèles de réponse"]')
+		await page.waitForSelector('.wm-template-menu .wm-template-fields:has-text("{prénom}")')
+		await page.click('.wm-template-item:has-text("Accusé avec champs")')
+		const text = await page.textContent('.wm-compose .wm-editor')
+		assert.match(text, /Bonjour Jean Dupont,/)
+		assert.match(text, /au sujet de « Devis pour la maintenance annuelle »/)
+		assert.match(text, /message du \d{1,2} \S+ \d{4}/)
+		// a field not known: left as it is, to be seen
+		assert.match(text, /\{inconnu\}/)
+		await shot('142-template-fields')
+		await page.click('.wm-detail .wm-compose button:has-text("Annuler")')
+		await call('/templates/delete', { id: tpl.id })
+		// a quick reply with a field
+		await call('/preferences/quick-replies', { replies: ['Merci {prénom}, bien reçu.'] })
+		await page.reload()
+		await page.click('.wm-message:has-text("Réunion de lundi")')
+		await page.click('.wm-quick-chip:text-is("Merci {prénom}, bien reçu.")')
+		assert.strictEqual(await page.inputValue('.wm-quick-text'), 'Merci Marie, bien reçu.')
+		await page.fill('.wm-quick-text', '')
+		await call('/preferences/quick-replies', { replies: [] })
+		await page.reload()
+		await page.waitForSelector('.wm-message')
+	})
+
 	await step('sort: « Trier par » subject, size, then back to the date (kept after a reload)', async () => {
 		const subjects = () => page.$$eval('.wm-messages .wm-message-subject', (els) => els.map((e) => e.textContent))
 		await page.click('.wm-folder >> nth=0')

@@ -4820,6 +4820,49 @@
 	/** message → what was typed in its quick reply, not sent yet */
 	const quickTexts = new Map()
 
+	/**
+	 * The fields of a reply template or a quick reply, filled in: {prénom}, {nom}, {destinataire},
+	 * {objet}, {date du message}, {aujourd'hui}, {mon nom}. A field not known stays as it is
+	 * (to be seen and filled by hand). In HTML, the values are escaped.
+	 */
+	function fillTemplateFields(text, ctx, html) {
+		const person = ctx.person || null
+		const label = person ? String(person.name || '').replace(/^"|"$/g, '').trim() : ''
+		let first = ''
+		let last = ''
+		if (label && !label.includes('@')) {
+			const words = label.split(/\s+/)
+			first = words.length > 1 ? words.slice(0, -1).join(' ') : words[0]
+			last = words.length > 1 ? words[words.length - 1] : ''
+		} else if (person && person.email) {
+			// « jean.dupont@… »: Jean / Dupont
+			const parts = person.email.split('@')[0].split(/[._-]+/).filter((x) => /^[a-zà-ÿ]{2,}$/i.test(x))
+			const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1).toLowerCase()
+			if (parts.length >= 2) { first = cap(parts[0]); last = cap(parts[parts.length - 1]) }
+		}
+		const day = (d) => d ? new Date(d).toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' }) : ''
+		const values = {
+			'prénom': first,
+			'nom': last,
+			'destinataire': label && !label.includes('@') ? label : [first, last].filter(Boolean).join(' '),
+			'objet': (ctx.subject || '').replace(/^((re|tr|fw|fwd)\s?:\s*)+/i, ''),
+			'date du message': day(ctx.date),
+			'aujourd\'hui': day(new Date()),
+			'mon nom': ctx.me || '',
+		}
+		return text.replace(/\{\s*(prénom|prenom|nom|destinataire|objet|date du message|aujourd(?:'|’|&#39;|&apos;|&#x27;)hui|mon nom)\s*\}/gi, (all, key) => {
+			const k = key.toLowerCase().replace('prenom', 'prénom').replace(/aujourd.*hui/, 'aujourd\'hui')
+			const v = values[k]
+			if (!v) return all
+			return html ? escapeHtml(v) : v
+		})
+	}
+
+	/** the user's name, as Nextcloud knows it */
+	function myName() {
+		try { return (OC.getCurrentUser && OC.getCurrentUser().displayName) || '' } catch (e) { return '' }
+	}
+
 	/** « Réponses rapides »: the user's list (kept by the server), the default ones in their language */
 	function quickReplyList() {
 		let list = []
@@ -4927,7 +4970,8 @@
 				title: _('Mettre ce texte dans la réponse (à modifier avant d\'envoyer si besoin)'),
 				onclick: () => {
 					const current = text.value.trim()
-					text.value = current ? current + '\n' + t : t
+					const filled = fillTemplateFields(t, { person: sender, subject: m.subject, date: m.date, me: myName() }, false)
+					text.value = current ? current + '\n' + filled : filled
 					quickTexts.set(msgKey(m.id), text.value)
 					box.classList.add('open')
 					text.focus()
@@ -7248,6 +7292,18 @@
 			document.removeEventListener('mousedown', outsideMenu, true)
 		}
 		const outsideMenu = (e) => { if (templateMenu && !templateMenu.contains(e.target) && !e.target.closest('.wm-editor-btn')) closeTemplateMenu() }
+		/** who and what a template is filled with: the person answered, or the first one written to */
+		function templateContext() {
+			let person = null
+			if (isResponse && original) person = (original.replyTo && original.replyTo[0]) || original.from
+			else {
+				const firstTo = to.value.split(/[,;]/).map((x) => x.trim()).filter(Boolean)[0] || ''
+				const mm = firstTo.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/)
+				if (mm) person = { name: mm[1].trim(), email: mm[2].trim() }
+				else if (firstTo.includes('@')) person = { name: '', email: firstTo }
+			}
+			return { person, subject: subject.value || (original && original.subject) || '', date: original && original.date, me: myName() }
+		}
 		async function openTemplateMenu(button) {
 			if (templateMenu) { closeTemplateMenu(); return }
 			const sel = window.getSelection()
@@ -7271,10 +7327,11 @@
 					closeTemplateMenu()
 					body.focus()
 					if (range) { const s2 = window.getSelection(); s2.removeAllRanges(); s2.addRange(range) }
-					document.execCommand('insertHTML', false, t.html)
+					document.execCommand('insertHTML', false, fillTemplateFields(t.html, templateContext(), true))
 					changed()
 				},
 			}, t.name)))
+			menu.appendChild(h('p', { class: 'wm-muted wm-template-fields' }, _('Dans un modèle, ces champs sont remplis à l\'insertion : {fields}', { fields: '{prénom} {nom} {destinataire} {objet} {date du message} {aujourd\'hui} {mon nom}' })))
 			menu.appendChild(h('hr'))
 			menu.appendChild(h('button', {
 				type: 'button',
@@ -8257,7 +8314,8 @@
 			})
 		}
 		wrap.appendChild(h('fieldset', { class: 'wm-account-card wm-template-settings' },
-			h('legend', {}, _('Modèles de réponse')), templateList))
+			h('legend', {}, _('Modèles de réponse')), templateList,
+			h('p', { class: 'wm-muted' }, _('Dans un modèle, ces champs sont remplis à l\'insertion : {fields}', { fields: '{prénom} {nom} {destinataire} {objet} {date du message} {aujourd\'hui} {mon nom}' }))))
 		loadTemplates(true).then(showTemplates, (e) => toast(e.message, true))
 		// (last: the account cards stay first)
 		wrap.appendChild(senderListsCard())
