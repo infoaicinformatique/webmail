@@ -95,6 +95,7 @@ class PageController extends Controller {
 			'imageFolders' => $user !== null ? $this->trustedImages->folders($user->getUID()) : null,
 			// « Thème » of the webmail: as Nextcloud, light or dark (the user's choice)
 			'theme' => $user !== null ? $this->config->getUserValue($user->getUID(), Application::APP_ID, PreferencesController::THEME, '') : '',
+			'quickReplies' => (string)json_encode(\OCA\Webmail\Service\QuickReplies::decode($user !== null ? $this->config->getUserValue($user->getUID(), Application::APP_ID, \OCA\Webmail\Service\QuickReplies::PREF, '') : '')),
 		]);
 
 		// The message body is rendered in a sandboxed srcdoc iframe which

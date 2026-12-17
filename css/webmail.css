@@ -1515,3 +1515,15 @@ body:has(.wm-float-moving) iframe { pointer-events: none; }
 .wm-person-list { list-style: none; margin: 0; padding: 0; font-size: 13px; }
 .wm-person-list li { padding: 3px 0; border-bottom: 1px solid var(--color-border); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wm-person-list li:last-child { border-bottom: 0; }
+
+/* « Réponses rapides » */
+.wm-quick-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.wm-quick-chip {
+	margin: 0 !important; min-height: 0 !important; padding: 4px 12px !important; border-radius: 16px !important;
+	font-size: 13px; font-weight: normal; background: var(--color-primary-element-light, var(--color-background-dark)) !important;
+	border: 1px solid transparent !important; color: var(--color-main-text);
+}
+.wm-quick-chip:hover { border-color: var(--color-primary-element) !important; }
+.wm-quick-replies-edit { width: 100%; font-family: inherit; }
+.wm-quick-replies-settings .wm-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.wm-quick-replies-settings .wm-row button { margin: 0; }
