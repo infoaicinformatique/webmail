@@ -6331,6 +6331,42 @@ async function main() {
 		await page.click('.wm-search-info a:has-text("effacer")')
 	})
 
+	await step('a message read in a window of its own, two at once; answered from it', async () => {
+		await page.click('.wm-folder >> nth=0')
+		await page.click('.wm-message:has-text("Devis pour la maintenance annuelle")')
+		await page.click('.wm-message-toolbar .wm-window-btn')
+		const devis = '.wm-read-float:has(h2:text-is("Devis pour la maintenance annuelle"))'
+		await page.waitForSelector(devis + ' .wm-read-attachments a:has-text("devis-2027.pdf")')
+		assert.match(await page.textContent(devis + ' .wm-message-header'), /Jean Dupont/)
+		await page.waitForFunction(() => [...document.querySelectorAll('.wm-read-float')].some((w) => {
+			const f = w.querySelector('.wm-body-frame')
+			return /Devis pour la maintenance/.test(w.querySelector('h2').textContent) && f && f.contentDocument && f.contentDocument.body && /maintenance 2027/.test(f.contentDocument.body.textContent)
+		}))
+		// a second one, a little offset; the pane shows yet another message
+		await page.click('.wm-message:has-text("Réunion de lundi")')
+		await page.click('.wm-message-toolbar .wm-window-btn')
+		const meeting = '.wm-read-float:has(h2:text-is("Réunion de lundi"))'
+		await page.waitForSelector(meeting)
+		assert.strictEqual(await page.$$eval('.wm-read-float', (w) => w.length), 2)
+		const [a, b] = await page.$$eval('.wm-read-float', (w) => w.map((x) => x.getBoundingClientRect().left))
+		assert.ok(Math.abs(a - b) >= 20, 'offset: ' + a + ' / ' + b)
+		await page.click('.wm-message:has-text("Votre facture OVH")')
+		await page.waitForSelector('.wm-detail h2:has-text("Votre facture OVH")')
+		await shot('139-read-windows')
+		// answered from its window: the answer is written in the pane
+		// (the first window, under the second one: brought back on top by a click on its bar)
+		await page.click(devis + ' .wm-float-title')
+		await page.click(devis + ' .wm-read-actions button:text-is("↩ Répondre")')
+		await page.waitForFunction(() => (document.querySelector('.wm-detail .wm-compose input[name=subject]') || {}).value === 'RE : Devis pour la maintenance annuelle')
+		// closed one by one (they lie over the pane), then the answer let go
+		await page.click(meeting + ' .wm-float-title', { position: { x: 10, y: 8 } })
+		await page.click(meeting + ' .wm-float-close')
+		await page.waitForSelector(meeting, { state: 'detached' })
+		await page.click(devis + ' .wm-float-close')
+		await page.waitForSelector('.wm-read-float', { state: 'detached' })
+		await page.click('.wm-detail .wm-compose button:has-text("Annuler")')
+	})
+
 	await step('sort: « Trier par » subject, size, then back to the date (kept after a reload)', async () => {
 		const subjects = () => page.$$eval('.wm-messages .wm-message-subject', (els) => els.map((e) => e.textContent))
 		await page.click('.wm-folder >> nth=0')

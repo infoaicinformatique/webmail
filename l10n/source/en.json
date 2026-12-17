@@ -2156,5 +2156,7 @@
 	"Remettre dans le volet": "Put back in the pane",
 	"Écrire dans une fenêtre séparée, pour consulter ou chercher d'autres messages en même temps": "Write in a separate window, to read or search other messages at the same time",
 	"Écrire dans une fenêtre séparée": "Write in a separate window",
-	"Fenêtre séparée": "Separate window"
+	"Fenêtre séparée": "Separate window",
+	"Ouvrir dans une fenêtre séparée (pour l'avoir sous les yeux en lisant ou en écrivant d'autres messages)": "Open in a separate window (to keep it in view while reading or writing other messages)",
+	"Fenêtre": "Window"
 }
