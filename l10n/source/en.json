@@ -2181,5 +2181,6 @@
 	"Réponses rapides par défaut": "Default quick replies",
 	"Revenir à celles par défaut": "Back to the default ones",
 	"Trop de réponses rapides (%s au plus)": "Too many quick replies (%s at most)",
-	"Réponse rapide trop longue (%s caractères au plus)": "Quick reply too long (%s characters at most)"
+	"Réponse rapide trop longue (%s caractères au plus)": "Quick reply too long (%s characters at most)",
+	"Dans un modèle, ces champs sont remplis à l'insertion : {fields}": "In a template, these fields are filled in when inserted: {fields}"
 }

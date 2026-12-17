@@ -512,6 +512,7 @@ OC.L10N.register(
     "Ctrl+K": "Ctrl+K",
     "Dans": "Into",
     "Dans le dossier": "In the folder",
+    "Dans un modèle, ces champs sont remplis à l'insertion : {fields}": "In a template, these fields are filled in when inserted: {fields}",
     "Dans une semaine": "In a week",
     "Date": "Date",
     "Date d'absence invalide": "Invalid absence date",
