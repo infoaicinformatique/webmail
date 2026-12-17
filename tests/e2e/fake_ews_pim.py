@@ -556,6 +556,11 @@ def event_xml(e, detail, recurrence='', reminders=False):
           '<t:MyResponseType>%s</t:MyResponseType><t:Organizer>%s</t:Organizer>'
           % ('true' if is_meeting else 'false', 'true' if e['cancelled'] else 'false', 'true' if e['series'] else 'false',
              e['type'], e['response'], mailbox(*e['organizer'])))
+    # the names of the people invited, as Exchange gives them in lists
+    if e['attendees']:
+        x += '<t:DisplayTo>%s</t:DisplayTo>' % esc('; '.join(a[0] or a[1] for a in e['attendees']))
+    if e['optional']:
+        x += '<t:DisplayCc>%s</t:DisplayCc>' % esc('; '.join(a[0] or a[1] for a in e['optional']))
     if detail:
         x += attendees_xml('RequiredAttendees', e['attendees']) + attendees_xml('OptionalAttendees', e['optional'])
         x += attendees_xml('Resources', e.get('resources', []))

@@ -2158,5 +2158,15 @@
 	"Écrire dans une fenêtre séparée": "Write in a separate window",
 	"Fenêtre séparée": "Separate window",
 	"Ouvrir dans une fenêtre séparée (pour l'avoir sous les yeux en lisant ou en écrivant d'autres messages)": "Open in a separate window (to keep it in view while reading or writing other messages)",
-	"Fenêtre": "Window"
+	"Fenêtre": "Window",
+	"Fiche de {name}": "Card of {name}",
+	"Derniers messages reçus": "Latest messages received",
+	"Pièces jointes reçues": "Attachments received",
+	"Réunions à venir avec cette personne": "Upcoming meetings with this person",
+	"Prioritaire": "Priority",
+	"Rendre prioritaire": "Make priority",
+	"Tous ses messages": "All their messages",
+	"Aucun message reçu de cette personne.": "No message received from this person.",
+	"Aucune pièce jointe.": "No attachments.",
+	"Aucune réunion prévue dans les 60 jours.": "No meeting planned in the next 60 days."
 }

@@ -1501,3 +1501,17 @@ body:has(.wm-float-moving) iframe { pointer-events: none; }
 .wm-read-actions button { margin: 0; }
 .wm-read-window .wm-message-header h2 { font-size: 18px; margin: 4px 0; }
 .wm-read-attachments { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
+
+/* « Fiche » of a correspondent */
+.wm-sender-name { background: none !important; border: 0 !important; padding: 0 !important; margin: 0 !important; min-height: 0 !important; font-weight: bold; color: var(--color-main-text); cursor: pointer; text-align: start; }
+.wm-sender-name:hover, .wm-sender-name:focus-visible { text-decoration: underline; color: var(--color-primary-element); }
+.wm-person-card h2 { display: flex; align-items: center; gap: 8px; }
+.wm-person-avatar { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: var(--color-primary-element); color: var(--color-primary-element-text, #fff); font-size: 16px; flex: 0 0 32px; }
+.wm-person-body { display: flex; flex-direction: column; gap: 10px; }
+.wm-person-who { display: flex; flex-direction: column; gap: 2px; }
+.wm-person-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.wm-person-actions button, .wm-person-who button { margin: 0; align-self: flex-start; }
+.wm-person-section h3 { font-size: 14px; margin: 0 0 4px; }
+.wm-person-list { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.wm-person-list li { padding: 3px 0; border-bottom: 1px solid var(--color-border); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wm-person-list li:last-child { border-bottom: 0; }

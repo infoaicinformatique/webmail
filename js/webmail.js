@@ -3983,6 +3983,94 @@
 	 * « Tous ses messages »: the messages of one sender in the folder shown,
 	 * to see them, or to mark as read, move or delete them all at once.
 	 */
+	/**
+	 * « Fiche » of a correspondent: who they are (Contacts), the latest messages from them and what
+	 * they sent attached, the meetings to come with them; to write, see all, mark priority.
+	 */
+	async function personCard(person) {
+		const email = String(person.email || '').toLowerCase()
+		if (!email) return
+		const accountId = state.accountId
+		const name = person.name && person.name !== person.email ? person.name : ''
+		const overlay = h('div', { class: 'wm-overlay' })
+		const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey) }
+		const onKey = (e) => { if (e.key === 'Escape') close() }
+		document.addEventListener('keydown', onKey)
+		overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) close() })
+		const who = h('div', { class: 'wm-person-who' })
+		const section = (cls, title) => {
+			const list = h('ul', { class: 'wm-person-list' }, h('li', { class: 'wm-muted' }, _('Chargement…')))
+			return [h('section', { class: 'wm-person-section ' + cls }, h('h3', {}, title), list), list]
+		}
+		const [recentBox, recentList] = section('wm-person-recent', _('Derniers messages reçus'))
+		const [filesBox, filesList] = section('wm-person-files', _('Pièces jointes reçues'))
+		const [meetBox, meetList] = section('wm-person-meetings', _('Réunions à venir avec cette personne'))
+		const vipBtn = h('button', { type: 'button', class: 'wm-small wm-person-vip' })
+		const showVip = () => { vipBtn.textContent = isVip(person) ? '⭐ ' + _('Prioritaire') : '☆ ' + _('Rendre prioritaire') }
+		showVip()
+		vipBtn.addEventListener('click', async () => { await toggleVip(person); showVip() })
+		const actions = h('div', { class: 'wm-person-actions' },
+			h('button', { type: 'button', class: 'primary wm-small wm-person-write', onclick: () => { close(); openCompose('new', null, { to: personLabel(person) }) } }, '✉ ' + _('Écrire')),
+			h('button', { type: 'button', class: 'wm-small wm-person-all', onclick: () => { close(); senderMessages({ from: person, folderId: (state.folders.find((f) => f.role === 'inbox') || {}).id }) } }, '📂 ' + _('Tous ses messages')),
+			vipBtn)
+		const title = name || email
+		overlay.appendChild(h('div', { class: 'wm-modal wm-modal-small wm-person-card', role: 'dialog', 'aria-modal': 'true', 'aria-label': _('Fiche de {name}', { name: title }) },
+			h('div', { class: 'wm-modal-header' },
+				h('h2', {}, h('span', { class: 'wm-person-avatar', 'aria-hidden': 'true' }, (title.trim()[0] || '?').toUpperCase()), ' ', title),
+				h('button', { class: 'wm-modal-close', 'aria-label': _('Fermer'), onclick: close }, '✕')),
+			h('div', { class: 'wm-person-body' }, who, actions, recentBox, filesBox, meetBox)))
+		document.body.appendChild(overlay)
+		const empty = (list, text) => { clear(list); list.appendChild(h('li', { class: 'wm-muted' }, text)) }
+		const fail = (list, e) => { clear(list); list.appendChild(h('li', { class: 'wm-form-error' }, e.message)) }
+		const openFound = (msg) => { close(); openMessage(msg.id) }
+		const day = (d) => d ? new Date(d).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' }) : ''
+
+		// who: from the address books
+		who.appendChild(h('div', { class: 'wm-person-email' }, h('a', { href: 'mailto:' + email, onclick: (e) => { e.preventDefault(); close(); openCompose('new', null, { to: personLabel(person) }) } }, email)))
+		api('/accounts/' + accountId + '/contacts', { query: { q: email, book: 'contacts', offset: 0, limit: 20 } }).then((r) => {
+			const c = (r.items || []).find((x) => [x.email].concat(x.emails || []).filter(Boolean).some((e) => e.toLowerCase() === email))
+			if (!overlay.isConnected) return
+			if (!c) {
+				who.appendChild(h('button', { type: 'button', class: 'wm-small wm-person-add', onclick: (e) => addSenderToContacts(person, e.currentTarget) }, '👤＋ ' + _('Ajouter à mes contacts')))
+				return
+			}
+			const job = [c.jobTitle, c.company].filter(Boolean).join(' · ')
+			if (job) who.appendChild(h('div', { class: 'wm-person-job' }, '🏢 ' + job))
+			if (c.phone) who.appendChild(h('div', { class: 'wm-person-phone' }, '📞 ', h('a', { href: 'tel:' + c.phone.replace(/\s+/g, '') }, c.phone)))
+		}, () => {})
+
+		// the latest messages from them (every folder), and those with files
+		api('/accounts/' + accountId + '/messages', { query: { folder: 'inbox', offset: 0, limit: 30, q: 'from:' + email, scope: 'all' } }).then((r) => {
+			if (!overlay.isConnected) return
+			const items = (r.items || []).filter((x) => x.from && String(x.from.email || '').toLowerCase() === email)
+			const row = (msg, withClip) => h('li', {}, h('a', { href: '#', onclick: (e) => { e.preventDefault(); openFound(msg) } },
+				h('span', { class: 'wm-muted' }, day(msg.date)), ' ', (withClip && msg.hasAttachments ? '📎 ' : '') + (msg.subject || _('(sans objet)'))))
+			clear(recentList)
+			if (!items.length) empty(recentList, _('Aucun message reçu de cette personne.'))
+			else items.slice(0, 6).forEach((msg) => recentList.appendChild(row(msg, true)))
+			const withFiles = items.filter((x) => x.hasAttachments)
+			clear(filesList)
+			if (!withFiles.length) empty(filesList, _('Aucune pièce jointe.'))
+			else withFiles.slice(0, 5).forEach((msg) => filesList.appendChild(row(msg, false)))
+		}, (e) => { fail(recentList, e); fail(filesList, e) })
+
+		// the meetings to come (60 days): organised by them, or where they are invited (by their name)
+		const from = new Date()
+		const to = new Date(Date.now() + 60 * 86400000)
+		api('/accounts/' + accountId + '/calendar/events', { query: { start: from.toISOString(), end: to.toISOString(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', calendar: 'calendar' } }).then((r) => {
+			if (!overlay.isConnected) return
+			const names = [name, email].filter(Boolean).map((x) => x.toLowerCase())
+			const invited = (ev) => (ev.displayTo + ';' + ev.displayCc).toLowerCase().split(/\s*;\s*/).some((x) => x && names.includes(x))
+			const found = (r.events || []).filter((ev) => !ev.isCancelled && ((ev.organizer && String(ev.organizer.email || '').toLowerCase() === email) || invited(ev)))
+				.sort((a, b) => String(a.start).localeCompare(String(b.start)))
+			clear(meetList)
+			if (!found.length) { empty(meetList, _('Aucune réunion prévue dans les 60 jours.')); return }
+			found.slice(0, 5).forEach((ev) => meetList.appendChild(h('li', {},
+				h('span', { class: 'wm-muted' }, new Date(ev.start).toLocaleString(locale(), ev.allDay ? { weekday: 'short', day: 'numeric', month: 'short' } : { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })),
+				' ', ev.subject || _('(sans objet)'), ev.location ? h('span', { class: 'wm-muted' }, ' · ' + ev.location) : null)))
+		}, (e) => fail(meetList, e))
+	}
+
 	async function senderMessages(m) {
 		const email = m.from && m.from.email
 		if (!email) return
@@ -4606,7 +4694,10 @@
 		detailEl.appendChild(h('header', { class: 'wm-message-header' },
 			h('h2', { class: 'wm-subject' }, m.subject || _('(sans objet)')),
 			h('div', { class: 'wm-header-cats' }, categoryPills(m.categories, true)),
-			h('div', { class: 'wm-header-line' }, h('span', { class: 'wm-header-label' }, _('De')), h('strong', {}, personLabel(m.from)),
+			h('div', { class: 'wm-header-line' }, h('span', { class: 'wm-header-label' }, _('De')),
+				m.from && /@/.test(m.from.email || '')
+					? h('button', { type: 'button', class: 'wm-sender-name', title: _('Fiche de {name}', { name: m.from.name || m.from.email }), onclick: () => personCard(m.from) }, personLabel(m.from))
+					: h('strong', {}, personLabel(m.from)),
 				m.security && m.security.external ? h('span', { class: 'wm-external-tag', title: _('Ce message vient de l\'extérieur de votre organisation : prudence avec les liens, les pièces jointes et les demandes inhabituelles') }, _('Externe')) : null,
 				m.from && /@/.test(m.from.email || '') ? h('button', {
 					type: 'button',
