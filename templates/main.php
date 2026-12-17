@@ -9,6 +9,7 @@
 	data-deck="<?php p(!empty($_['deck']) ? '1' : '0'); ?>"
 	data-projects="<?php p(!empty($_['projects']) ? '1' : '0'); ?>"
 	data-wm-theme="<?php p($_['theme'] ?? ''); ?>"
+	data-wm-quick-replies="<?php p($_['quickReplies'] ?? '[]'); ?>"
 	data-visio="<?php p($_['visio'] ?? ''); ?>"
 	data-visio-mode="<?php p($_['visioMode'] ?? ''); ?>"
 	data-max-attachments="<?php p((string)($_['maxAttachments'] ?? 0)); ?>"

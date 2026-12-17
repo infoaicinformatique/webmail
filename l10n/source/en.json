@@ -2168,5 +2168,18 @@
 	"Tous ses messages": "All their messages",
 	"Aucun message reçu de cette personne.": "No message received from this person.",
 	"Aucune pièce jointe.": "No attachments.",
-	"Aucune réunion prévue dans les 60 jours.": "No meeting planned in the next 60 days."
+	"Aucune réunion prévue dans les 60 jours.": "No meeting planned in the next 60 days.",
+	"Merci, bien reçu.": "Thanks, received.",
+	"Merci, je regarde et je reviens vers vous rapidement.": "Thanks, I'll look into it and get back to you shortly.",
+	"C'est noté, merci.": "Noted, thank you.",
+	"OK pour moi.": "OK for me.",
+	"Réponses rapides": "Quick replies",
+	"Mettre ce texte dans la réponse (à modifier avant d'envoyer si besoin)": "Put this text in the reply (change it before sending if needed)",
+	"Réponses rapides, une par ligne": "Quick replies, one per line",
+	"Proposées sous chaque message : un clic met le texte dans la réponse, à compléter ou à envoyer tel quel. Une par ligne, 8 au plus.": "Offered under each message: a click puts the text in the reply, to complete or send as is. One per line, 8 at most.",
+	"Réponses rapides enregistrées": "Quick replies saved",
+	"Réponses rapides par défaut": "Default quick replies",
+	"Revenir à celles par défaut": "Back to the default ones",
+	"Trop de réponses rapides (%s au plus)": "Too many quick replies (%s at most)",
+	"Réponse rapide trop longue (%s caractères au plus)": "Quick reply too long (%s characters at most)"
 }

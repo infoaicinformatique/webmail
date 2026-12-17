@@ -4820,6 +4820,19 @@
 	/** message → what was typed in its quick reply, not sent yet */
 	const quickTexts = new Map()
 
+	/** « Réponses rapides »: the user's list (kept by the server), the default ones in their language */
+	function quickReplyList() {
+		let list = []
+		try { list = JSON.parse(root.dataset.wmQuickReplies || '[]') } catch (e) { /* the defaults */ }
+		const defaults = {
+			'Merci, bien reçu.': _('Merci, bien reçu.'),
+			'Merci, je regarde et je reviens vers vous rapidement.': _('Merci, je regarde et je reviens vers vous rapidement.'),
+			'C\'est noté, merci.': _('C\'est noté, merci.'),
+			'OK pour moi.': _('OK pour moi.'),
+		}
+		return (Array.isArray(list) ? list : []).map((t) => defaults[t] || t)
+	}
+
 	function quickReply(m) {
 		const sender = (m.replyTo && m.replyTo[0]) || m.from
 		const me = ((state.accounts.find((a) => a.id === state.accountId) || {}).email || '').toLowerCase()
@@ -4905,6 +4918,23 @@
 		text.addEventListener('keydown', (e) => {
 			if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); box.requestSubmit() }
 		})
+		// « Réponses rapides »: one click puts it in the reply, to change or send
+		const chips = quickReplyList()
+		if (chips.length) {
+			box.prepend(h('div', { class: 'wm-quick-chips', role: 'group', 'aria-label': _('Réponses rapides') }, chips.map((t) => h('button', {
+				type: 'button',
+				class: 'wm-quick-chip',
+				title: _('Mettre ce texte dans la réponse (à modifier avant d\'envoyer si besoin)'),
+				onclick: () => {
+					const current = text.value.trim()
+					text.value = current ? current + '\n' + t : t
+					quickTexts.set(msgKey(m.id), text.value)
+					box.classList.add('open')
+					text.focus()
+					text.setSelectionRange(text.value.length, text.value.length)
+				},
+			}, t))))
+		}
 		// what was typed survives a redraw of the message (images shown, flag…)
 		const kept = quickTexts.get(msgKey(m.id))
 		if (kept) { text.value = kept; box.classList.add('open') }
@@ -5709,6 +5739,28 @@
 	}
 
 	/** « Archivage »: the read messages of the inbox to « Archives » after some months, each night. */
+	/** « Réponses rapides »: the list, one per line; back to the default ones. */
+	function quickRepliesSettings() {
+		const area = h('textarea', { name: 'quickReplies', rows: '6', class: 'wm-quick-replies-edit', 'aria-label': _('Réponses rapides, une par ligne') })
+		area.value = quickReplyList().join('\n')
+		const save = async (replies, done) => {
+			try {
+				const r = await api('/preferences/quick-replies', { method: 'POST', body: { replies } })
+				root.dataset.wmQuickReplies = JSON.stringify(r.replies)
+				area.value = quickReplyList().join('\n')
+				toast(done)
+				if (state.current && state.module === 'mail' && detailEl.querySelector('.wm-quick-reply')) renderMessage()
+			} catch (e) { toast(e.message, true) }
+		}
+		return h('fieldset', { class: 'wm-account-card wm-quick-replies-settings' },
+			h('legend', {}, '⚡ ' + _('Réponses rapides')),
+			h('p', { class: 'wm-muted' }, _('Proposées sous chaque message : un clic met le texte dans la réponse, à compléter ou à envoyer tel quel. Une par ligne, 8 au plus.')),
+			area,
+			h('div', { class: 'wm-row' },
+				h('button', { type: 'button', class: 'primary wm-small wm-quick-replies-save', onclick: () => save(area.value.split('\n'), _('Réponses rapides enregistrées')) }, _('Enregistrer')),
+				h('button', { type: 'button', class: 'wm-small wm-quick-replies-reset', onclick: () => save([], _('Réponses rapides par défaut')) }, _('Revenir à celles par défaut'))))
+	}
+
 	/** the « Copie cachée automatique » of each account (kept while the page is open) */
 	const autoBccCache = new Map()
 	function loadAutoBcc(accountId, again) {
@@ -8209,6 +8261,7 @@
 		loadTemplates(true).then(showTemplates, (e) => toast(e.message, true))
 		// (last: the account cards stay first)
 		wrap.appendChild(senderListsCard())
+		wrap.appendChild(quickRepliesSettings())
 		wrap.appendChild(autoBccSettings())
 		wrap.appendChild(backupSettings())
 		wrap.appendChild(archiveSettings())

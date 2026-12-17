@@ -6395,6 +6395,35 @@ async function main() {
 		await page.click('.wm-detail .wm-compose button:has-text("Annuler")')
 	})
 
+	await step('« Réponses rapides »: a click puts it in the reply under the message; the list changed, then back to the defaults', async () => {
+		await page.click('.wm-folder >> nth=0')
+		await page.click('.wm-message:has-text("Réunion de lundi")')
+		await page.waitForSelector('.wm-quick-reply .wm-quick-chip:text-is("Merci, bien reçu.")')
+		await page.click('.wm-quick-chip:text-is("OK pour moi.")')
+		assert.strictEqual(await page.inputValue('.wm-quick-text'), 'OK pour moi.')
+		// a second one goes after it, on its own line
+		await page.click('.wm-quick-chip:text-is("Merci, bien reçu.")')
+		assert.strictEqual(await page.inputValue('.wm-quick-text'), 'OK pour moi.\nMerci, bien reçu.')
+		await shot('141-quick-replies')
+		await page.click('.wm-quick-reply button[type=submit]')
+		await page.waitForSelector('.wm-toast:has-text("Message envoyé")')
+		// the user's own list (kept by the server: after a reload too)
+		await page.click('text=Comptes et signature')
+		const card = '.wm-quick-replies-settings'
+		await page.fill(card + ' textarea', 'Je vous rappelle dans la journée.\n\nVu, merci !')
+		await page.click(card + ' .wm-quick-replies-save')
+		await page.waitForSelector('.wm-toast:has-text("Réponses rapides enregistrées")')
+		await page.reload()
+		await page.click('.wm-message:has-text("Réunion de lundi")')
+		await page.waitForSelector('.wm-quick-chip:text-is("Je vous rappelle dans la journée.")')
+		assert.deepStrictEqual(await page.$$eval('.wm-quick-chip', (b) => b.map((x) => x.textContent)), ['Je vous rappelle dans la journée.', 'Vu, merci !'])
+		await page.click('text=Comptes et signature')
+		await page.click(card + ' .wm-quick-replies-reset')
+		await page.waitForSelector('.wm-toast:has-text("Réponses rapides par défaut")')
+		assert.match(await page.inputValue(card + ' textarea'), /^Merci, bien reçu\./)
+		await page.click('.wm-tab[data-module="mail"]')
+	})
+
 	await step('sort: « Trier par » subject, size, then back to the date (kept after a reload)', async () => {
 		const subjects = () => page.$$eval('.wm-messages .wm-message-subject', (els) => els.map((e) => e.textContent))
 		await page.click('.wm-folder >> nth=0')
