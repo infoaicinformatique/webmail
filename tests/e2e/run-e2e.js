@@ -6367,6 +6367,34 @@ async function main() {
 		await page.click('.wm-detail .wm-compose button:has-text("Annuler")')
 	})
 
+	await step('« Fiche » of a sender: who, their latest messages, the meetings with them; write, all their messages, priority', async () => {
+		await page.click('.wm-folder >> nth=0')
+		await page.click('.wm-message:has-text("Réunion de lundi")')
+		await page.click('.wm-message-header .wm-sender-name')
+		const card = '.wm-person-card'
+		await page.waitForSelector(card + ' h2:has-text("Marie Martin")')
+		await page.waitForSelector(card + ' .wm-person-email:has-text("marie.martin@societe-a.fr")')
+		await page.waitForSelector(card + ' .wm-person-recent li:has-text("Réunion de lundi")')
+		await page.waitForSelector(card + ' .wm-person-files li:has-text("Aucune pièce jointe")')
+		// organised by her, and the one she is invited to (by her name)
+		await page.waitForSelector(card + ' .wm-person-meetings li:has-text("Revue budget")')
+		await shot('140-person-card')
+		// priority, and back
+		await page.click(card + ' .wm-person-vip:has-text("Rendre prioritaire")')
+		await page.waitForSelector(card + ' .wm-person-vip:has-text("Prioritaire")')
+		await page.click(card + ' .wm-person-vip')
+		await page.waitForSelector(card + ' .wm-person-vip:has-text("Rendre prioritaire")')
+		// all her messages
+		await page.click(card + ' .wm-person-all')
+		await page.waitForSelector('.wm-sender-dialog h2:has-text("marie.martin@societe-a.fr")')
+		await page.click('.wm-sender-dialog .wm-modal-close')
+		// write to her
+		await page.click('.wm-message-header .wm-sender-name')
+		await page.click(card + ' .wm-person-write')
+		await page.waitForFunction(() => /marie\.martin@societe-a\.fr/.test((document.querySelector('.wm-compose input[name=to]') || {}).value || ''))
+		await page.click('.wm-detail .wm-compose button:has-text("Annuler")')
+	})
+
 	await step('sort: « Trier par » subject, size, then back to the date (kept after a reload)', async () => {
 		const subjects = () => page.$$eval('.wm-messages .wm-message-subject', (els) => els.map((e) => e.textContent))
 		await page.click('.wm-folder >> nth=0')

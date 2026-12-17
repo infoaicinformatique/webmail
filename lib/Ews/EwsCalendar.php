@@ -22,7 +22,7 @@ class EwsCalendar {
 	public const AVAILABILITY_ERRORS = ['disponibilités inconnues (personne extérieure ou adresse inconnue)', 'disponibilités non partagées'];
 	private const LIST_FIELDS = ['item:Subject', 'calendar:Start', 'calendar:End', 'calendar:IsAllDayEvent', 'calendar:Location',
 		'calendar:Organizer', 'calendar:MyResponseType', 'calendar:IsRecurring', 'calendar:IsCancelled', 'calendar:IsMeeting',
-		'calendar:LegacyFreeBusyStatus', 'calendar:CalendarItemType'];
+		'calendar:LegacyFreeBusyStatus', 'calendar:CalendarItemType', 'item:DisplayTo', 'item:DisplayCc'];
 
 	private const DETAIL_FIELDS = ['item:Subject', 'item:Body', 'item:ReminderIsSet', 'item:ReminderMinutesBeforeStart',
 		'calendar:Start', 'calendar:End', 'calendar:IsAllDayEvent', 'calendar:Location', 'calendar:Organizer',
@@ -1003,6 +1003,9 @@ class EwsCalendar {
 			'isCancelled' => $c->text($xp, 't:IsCancelled', $node) === 'true',
 			'freeBusy' => $c->text($xp, 't:LegacyFreeBusyStatus', $node) ?? 'Busy',
 			'type' => $c->text($xp, 't:CalendarItemType', $node) ?? 'Single',
+			// the names of the people invited (for « réunions avec … »)
+			'displayTo' => (string)$c->text($xp, 't:DisplayTo', $node),
+			'displayCc' => (string)$c->text($xp, 't:DisplayCc', $node),
 		];
 		if ($detail) {
 			$attendees = function (string $path) use ($xp, $node, $c): array {
