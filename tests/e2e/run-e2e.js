@@ -6299,6 +6299,18 @@ async function main() {
 		await page.waitForSelector('.wm-search-info')
 		await page.waitForSelector('.wm-compose-float .wm-compose')
 		await shot('138-compose-float')
+		// moved by its bar, over the frame of the history too: it follows the pointer and stays there
+		const before = await page.$eval('.wm-compose-float', (w) => w.getBoundingClientRect().toJSON())
+		const grip = await page.$eval('.wm-float-title', (t) => { const r = t.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 } })
+		await page.mouse.move(grip.x, grip.y)
+		await page.mouse.down()
+		await page.mouse.move(grip.x - 150, grip.y + 120, { steps: 12 })
+		await page.mouse.move(grip.x - 300, grip.y - 60, { steps: 12 })
+		await page.mouse.up()
+		const after = await page.$eval('.wm-compose-float', (w) => ({ r: w.getBoundingClientRect().toJSON(), t: w.style.transform }))
+		assert.ok(Math.abs(after.r.left - (before.left - 300)) <= 2 && Math.abs(after.r.top - (before.top - 60)) <= 2, JSON.stringify([before, after]))
+		assert.strictEqual(after.t, '')
+		assert.ok(!(await page.$('.wm-float-moving')), 'no longer moving')
 		// folded to its bar, then open again
 		await page.click('.wm-float-fold')
 		await page.waitForSelector('.wm-compose-float.folded .wm-editor', { state: 'hidden' })

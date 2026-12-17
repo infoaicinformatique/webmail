@@ -1489,3 +1489,8 @@ button.wm-delete-action:not(.wm-menu-item):not(.wm-folder-menu-item) { border: 1
 	.wm-compose-float { inset: 0; width: auto; height: auto; border-radius: 0; resize: none; min-width: 0; }
 }
 .wm-float-body .wm-compose-float-btn { display: none; }
+/* while the window is moved: nothing under the pointer catches it, no transition */
+.wm-float-bar { touch-action: none; }
+.wm-compose-float.wm-float-moving { will-change: transform; transition: none; }
+.wm-compose-float.wm-float-moving iframe, .wm-compose-float.wm-float-moving .wm-float-body { pointer-events: none; }
+body:has(.wm-float-moving) iframe { pointer-events: none; }

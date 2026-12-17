@@ -6822,24 +6822,48 @@
 			foldBtn.title = folded ? _('Agrandir') : _('Réduire')
 			foldBtn.setAttribute('aria-label', foldBtn.title)
 		})
-		// moved by its title bar (kept inside the window of the browser)
+		// moved by its title bar (kept inside the window of the browser). Smoothly: the pointer is
+		// captured by the bar (the frames of the page no longer swallow its moves), the window follows
+		// by a transform once per frame, its position set only when let go.
 		bar.addEventListener('pointerdown', (e) => {
-			if (e.target.closest('button')) return
+			if (e.button !== 0 || e.target.closest('button')) return
 			e.preventDefault()
 			const r = win.getBoundingClientRect()
 			const dx = e.clientX - r.left
 			const dy = e.clientY - r.top
+			win.style.left = r.left + 'px'
+			win.style.top = r.top + 'px'
+			win.style.right = 'auto'
+			win.style.bottom = 'auto'
+			let x = r.left
+			let y = r.top
+			let frame = 0
+			try { bar.setPointerCapture(e.pointerId) } catch (err) { /* moves still followed */ }
+			win.classList.add('wm-float-moving')
 			const move = (ev) => {
-				const x = Math.min(Math.max(0, ev.clientX - dx), window.innerWidth - 80)
-				const y = Math.min(Math.max(0, ev.clientY - dy), window.innerHeight - 40)
+				x = Math.min(Math.max(0, ev.clientX - dx), window.innerWidth - 80)
+				y = Math.min(Math.max(0, ev.clientY - dy), window.innerHeight - 40)
+				if (!frame) {
+					frame = requestAnimationFrame(() => {
+						frame = 0
+						win.style.transform = 'translate3d(' + (x - r.left) + 'px,' + (y - r.top) + 'px,0)'
+					})
+				}
+			}
+			const up = () => {
+				bar.removeEventListener('pointermove', move)
+				bar.removeEventListener('pointerup', up)
+				bar.removeEventListener('pointercancel', up)
+				if (frame) cancelAnimationFrame(frame)
+				frame = 0
+				win.classList.remove('wm-float-moving')
+				win.style.transform = ''
 				win.style.left = x + 'px'
 				win.style.top = y + 'px'
-				win.style.right = 'auto'
-				win.style.bottom = 'auto'
 			}
-			const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up) }
-			document.addEventListener('pointermove', move)
-			document.addEventListener('pointerup', up)
+			bar.addEventListener('pointermove', move)
+			bar.addEventListener('pointerup', up)
+			bar.addEventListener('pointercancel', up)
 		})
 		return api2
 	}
