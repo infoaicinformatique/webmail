@@ -119,6 +119,32 @@ class EwsClientTest extends EwsTestCase {
 		$this->assertTrue($r['hasMore']);
 	}
 
+	public function testSearchOneFolderAtATimeWhenTheServerRefusesSeveral(): void {
+		$msg = fn (string $id, string $folder, string $date) => '<t:Message><t:ItemId Id="' . $id . '" ChangeKey="c"/><t:ParentFolderId Id="' . $folder . '"/>'
+			. '<t:Subject>S ' . $id . '</t:Subject><t:DateTimeReceived>' . $date . '</t:DateTimeReceived><t:IsRead>true</t:IsRead></t:Message>';
+		$wrap = fn (string $r) => '<m:FindItemResponse xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types"><m:ResponseMessages>' . $r . '</m:ResponseMessages></m:FindItemResponse>';
+		$found = fn (string $items, int $total) => '<m:FindItemResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode>'
+			. '<m:RootFolder IndexedPagingOffset="0" TotalItemsInView="' . $total . '" IncludesLastItemInRange="true"><t:Items>' . $items . '</t:Items></m:RootFolder></m:FindItemResponseMessage>';
+		// OVH: one error for the whole request
+		$this->queue($wrap('<m:FindItemResponseMessage ResponseClass="Error"><m:MessageText>Shared folder search cannot be performed on multiple folders.</m:MessageText>'
+			. '<m:ResponseCode>ErrorInvalidOperation</m:ResponseCode></m:FindItemResponseMessage>'));
+		$this->queue($wrap($found($msg('A', 'INBOX', '2026-11-10T08:00:00Z'), 1)));
+		$this->queue($wrap($found($msg('C', 'ARCH', '2026-11-12T08:00:00Z'), 1)));
+		$client = $this->client();
+		$r = $client->searchFolders(['INBOX', 'ARCH'], 0, 10, 'from:jean@x.fr');
+		$this->assertSame(['C', 'A'], array_column($r['items'], 'id'));
+		$this->assertSame(2, $r['total']);
+		$this->assertCount(3, $this->requests);
+		$this->assertStringContainsString('<m:ParentFolderIds><t:FolderId Id="INBOX"/></m:ParentFolderIds>', $this->requests[1]);
+		$this->assertStringContainsString('<m:ParentFolderIds><t:FolderId Id="ARCH"/></m:ParentFolderIds>', $this->requests[2]);
+		// remembered: the next search asks folder by folder at once
+		$this->queue($wrap($found('', 0)));
+		$this->queue($wrap($found('', 0)));
+		$client->searchFolders(['INBOX', 'ARCH'], 0, 10, 'x');
+		$this->assertCount(5, $this->requests);
+		$this->assertStringContainsString('<m:ParentFolderIds><t:FolderId Id="INBOX"/></m:ParentFolderIds>', $this->requests[3]);
+	}
+
 	public function testFoldersToWiden(): void {
 		$m = fn (string $date) => ['date' => $date, 'subject' => '', 'from' => null, 'size' => 0];
 		$cmp = EwsClient::searchOrder('date', true);
