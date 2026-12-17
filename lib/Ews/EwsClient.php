@@ -580,6 +580,9 @@ class EwsClient {
 	 */
 	public const FIND_COUNT_LIMIT = 1000;
 
+	/** false once the server refused a text search over several folders at once */
+	private bool $multiFolderSearch = true;
+
 	/**
 	 * Search several folders at once (the whole mailbox), results merged in the
 	 * order asked (newest first by default). Paging goes up to 200 results.
@@ -647,6 +650,15 @@ class EwsClient {
 	 * @return array<string, array{items: array, total: int, more: bool}|array{error: MailException}>
 	 */
 	private function searchWindows(array $folderIds, int $count, string $query, string $sort, bool $desc): array {
+		// some servers (OVH Hosted Exchange) refuse a text search over several folders at once:
+		// then one folder per request, for the rest of this connection too
+		if (count($folderIds) > 1 && !$this->multiFolderSearch) {
+			$out = [];
+			foreach ($folderIds as $id) {
+				$out += $this->searchWindows([$id], $count, $query, $sort, $desc);
+			}
+			return $out;
+		}
 		$ids = '';
 		foreach ($folderIds as $id) {
 			$ids .= $this->folderIdXml($id);
@@ -662,8 +674,16 @@ class EwsClient {
 			false
 		);
 		$out = [];
+		$answers = $xp->query('//m:ResponseMessages/*');
+		// « Shared folder search cannot be performed on multiple folders »: refused for the whole request
+		$first = $answers->item(0);
+		if (count($folderIds) > 1 && $answers->length < count($folderIds) && $first instanceof \DOMElement
+			&& $first->getAttribute('ResponseClass') === 'Error' && $this->text($xp, 'm:ResponseCode', $first) === 'ErrorInvalidOperation') {
+			$this->multiFolderSearch = false;
+			return $this->searchWindows($folderIds, $count, $query, $sort, $desc);
+		}
 		// one answer per folder, in the order asked
-		foreach ($xp->query('//m:ResponseMessages/*') as $i => $msg) {
+		foreach ($answers as $i => $msg) {
 			if (!$msg instanceof \DOMElement || !isset($folderIds[$i])) {
 				continue;
 			}

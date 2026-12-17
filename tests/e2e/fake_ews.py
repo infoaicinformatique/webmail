@@ -59,6 +59,8 @@ FOLDERS = [
 ]
 # junk e-mail options of the mailbox (MarkAsJunk)
 BLOCKED_SENDERS, SAFE_SENDERS = set(), set()
+# like OVH Hosted Exchange: a text search (QueryString) over several folders at once refused (/_test/config)
+CONFIG = {'multiFolderSearch': True}
 ROLE_TO_ID = {f[3]: f[0] for f in FOLDERS if f[3]}
 # a shared mailbox (contact@…): user@societe-a.fr has full access and may send as it
 SHARED_MAILBOXES = {
@@ -733,6 +735,8 @@ def handle(op, el, user):
         if unread is not None and unread.find('t:FieldURI', NS).get('FieldURI') == 'message:IsRead':
             conds.append(lambda m: not m['is_read'])
         out = []
+        if not CONFIG['multiFolderSearch'] and el.find('m:QueryString', NS) is not None and len(list(el.find('m:ParentFolderIds', NS))) > 1:
+            return wrap(op, [err(op, 'ErrorInvalidOperation', 'Shared folder search cannot be performed on multiple folders.')])
         # one pass over the mailbox for all the folders asked (a very large one has 200 000 messages)
         by_folder = {}
         for m in MESSAGES.values():
@@ -1239,6 +1243,10 @@ class Handler(BaseHTTPRequestHandler):
             eid = pim.add_event(data['subject'], when(data['start']), when(data['end']), organizer=tuple(data['organizer']),
                                 response='NoResponseReceived', attendees=[(pim.ME[0], pim.ME[1], 'NoResponseReceived')])
             return self.send(200, json.dumps({'id': eid}), {'Content-Type': 'application/json'})
+        if self.path == '/_test/config':
+            import json
+            CONFIG.update(json.loads(raw or b'{}'))
+            return self.send(200, json.dumps(CONFIG), {'Content-Type': 'application/json'})
         if self.path in ('/_test/deliver', '/_test/remove'):
             import json
             data = json.loads(raw or b'{}')

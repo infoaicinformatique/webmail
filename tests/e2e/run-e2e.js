@@ -6368,6 +6368,19 @@ async function main() {
 	})
 
 	await step('« Fiche » of a sender: who, their latest messages, the meetings with them; write, all their messages, priority', async () => {
+		const fake = (path, body) => new Promise((resolve, reject) => {
+			const data = JSON.stringify(body)
+			const req = require('https').request({ host: 'localhost', port: 8443, path, method: 'POST', rejectUnauthorized: false, headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } }, (res) => {
+				let out = ''
+				res.on('data', (c) => { out += c })
+				res.on('end', () => resolve(JSON.parse(out || '{}')))
+			})
+			req.on('error', reject)
+			req.end(data)
+		})
+		// as OVH Hosted Exchange: a search over several folders at once refused, then made folder by folder
+		await fake('/_test/config', { multiFolderSearch: false })
+		try {
 		await page.click('.wm-folder >> nth=0')
 		await page.click('.wm-message:has-text("Réunion de lundi")')
 		await page.click('.wm-message-header .wm-sender-name')
@@ -6393,6 +6406,9 @@ async function main() {
 		await page.click(card + ' .wm-person-write')
 		await page.waitForFunction(() => /marie\.martin@societe-a\.fr/.test((document.querySelector('.wm-compose input[name=to]') || {}).value || ''))
 		await page.click('.wm-detail .wm-compose button:has-text("Annuler")')
+		} finally {
+			await fake('/_test/config', { multiFolderSearch: true })
+		}
 	})
 
 	await step('« Réponses rapides »: a click puts it in the reply under the message; the list changed, then back to the defaults', async () => {
